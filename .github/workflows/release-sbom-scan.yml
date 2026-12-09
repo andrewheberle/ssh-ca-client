@@ -165,7 +165,7 @@ jobs:
       - name: Scan next-release SBOM(s)
         run: |
           shopt -s nullglob
-          files=(dist/$SBOM_PATTERN)
+          files=("dist/$SBOM_PATTERN")
           if [ ${#files[@]} -eq 0 ]; then
             echo "::error::No SBOMs matching $SBOM_PATTERN in dist/"; exit 1
           fi
@@ -173,6 +173,7 @@ jobs:
           for f in "${files[@]}"; do
             "${{ steps.grype.outputs.cmd }}" "sbom:$f" -o json="out/$(basename "$f").json"
           done
+        shell: bash
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
