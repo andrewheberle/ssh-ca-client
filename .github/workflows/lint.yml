@@ -1,4 +1,4 @@
-name: golangci-lint
+name: Lint code and actions
 on:
   pull_request:
 
@@ -18,10 +18,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Check workflow files
-        uses: docker://rhysd/actionlint:${{ env.ACTIONLINT_VERSION }}
         with:
-          args: -color
+          persist-credentials: false
+      - name: Check workflows
+        uses: raven-actions/actionlint@b2c081142d48083ced1b35912160cab58b91b816 # v2.3.0
+        with:
+          version: ${{ env.ACTIONLINT_VERSION }}
   golangci:
     strategy:
       matrix:
