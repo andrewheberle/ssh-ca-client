@@ -270,7 +270,7 @@ jobs:
             --search "in:title \"$TITLE\"" --json number,title \
             -q '.[] | select(.title == env.TITLE) | .number' | head -n1)
 
-          if [ "${{ steps.diff.outputs.resolved }}" -gt 0 ]; then
+          if [ "${{ steps.diff.outputs.resolved }}" -gt "0" ]; then
             if [ -n "$NUM" ]; then
               gh issue edit "$NUM" --repo "$GITHUB_REPOSITORY" --body-file issue.md
             else
