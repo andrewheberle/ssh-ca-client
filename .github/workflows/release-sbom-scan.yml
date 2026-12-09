@@ -1,0 +1,209 @@
+name: Scan latest release SBOM
+
+on:
+  schedule:
+    - cron: "0 22 * * *" # 06:00 AWST daily
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to scan (blank = latest)"
+        required: false
+
+permissions:
+  contents: read          # download release assets, checkout
+  security-events: write  # upload SARIF to code scanning
+  issues: write           # open/update/close tracking issue
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  SBOM_PATTERN: "*.sbom.json"                    # GoReleaser default: {{ .ArtifactName }}.sbom.json
+  RP_BRANCH: "release-please--branches--main"    # release-please PR branch; falls back to default branch
+  # Release tooling is pinned, so a new release of a tool can't change the
+  # build between CI and tagging. Renovate updates GORELEASER_VERSION, and
+  # build.yml and release.yml must use the same versions.
+  # renovate: datasource=github-releases depName=goreleaser/goreleaser
+  GORELEASER_VERSION: v2.20.5
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 1. Scan the SBOM(s) attached to the latest release
+  # ---------------------------------------------------------------------------
+  scan-release:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.rel.outputs.tag }}
+    steps:
+      - name: Resolve release tag
+        id: rel
+        run: |
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Download SBOM(s)
+        run: |
+          mkdir -p sbom
+          gh release download "${{ steps.rel.outputs.tag }}" \
+            --repo "$GITHUB_REPOSITORY" --pattern "$SBOM_PATTERN" --dir sbom
+          ls -l sbom
+
+      - name: Install Grype
+        id: grype
+        uses: anchore/scan-action/download-grype@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2 # v7.4.0
+
+      - name: Scan release SBOM(s)
+        run: |
+          mkdir -p out
+          for f in sbom/*; do
+            name=$(basename "$f")
+            "${{ steps.grype.outputs.cmd }}" "sbom:$f" \
+              -o sarif="out/$name.sarif" \
+              -o json="out/$name.json"
+          done
+
+      - name: Upload SARIF to code scanning
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: out
+          category: release-sbom
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-scan
+          path: out/*.json
+
+  # ---------------------------------------------------------------------------
+  # 2. Scan what the NEXT release would contain (release-please branch, else default)
+  # ---------------------------------------------------------------------------
+  scan-next:
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.ref.outputs.ref }}
+    steps:
+      - name: Resolve branch
+        id: ref
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/branches/$RP_BRANCH" --silent 2>/dev/null; then
+            REF="$RP_BRANCH"
+          else
+            REF=$(gh api "repos/$GITHUB_REPOSITORY" -q .default_branch)
+          fi
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.ref.outputs.ref }}
+          fetch-depth: 0 # GoReleaser needs tags/history
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      # GoReleaser's sboms: pipe shells out to syft
+      - name: Install Syft
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+
+      # Same SBOM generation as the real release, without publishing anything.
+      - name: GoReleaser snapshot build
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: "~> v2"
+          args: release --snapshot --clean --skip=sign
+
+      - name: Install Grype
+        id: grype
+        uses: anchore/scan-action/download-grype@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2 # v7.4.0
+
+      - name: Scan next-release SBOM(s)
+        run: |
+          shopt -s nullglob
+          files=(dist/$SBOM_PATTERN)
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "::error::No SBOMs matching $SBOM_PATTERN in dist/"; exit 1
+          fi
+          mkdir -p out
+          for f in "${files[@]}"; do
+            "${{ steps.grype.outputs.cmd }}" "sbom:$f" -o json="out/$(basename "$f").json"
+          done
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: next-scan
+          path: out/*.json
+
+  # ---------------------------------------------------------------------------
+  # 3. Diff: which release CVEs would a new release actually fix?
+  # ---------------------------------------------------------------------------
+  compare:
+    runs-on: ubuntu-latest
+    needs: [scan-release, scan-next]
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: results
+
+      - name: Diff findings
+        id: diff
+        run: |
+          # Key = vuln ID + package name (version differs between release and branch)
+          jq -r '.matches[] | [.vulnerability.id, .artifact.name, .artifact.version,
+                  .vulnerability.severity, ((.vulnerability.fix.versions // []) | join(", "))] | @tsv' \
+            results/release-scan/*.json | sort -u > release.tsv
+          jq -r '.matches[] | [.vulnerability.id, .artifact.name] | @tsv' \
+            results/next-scan/*.json | sort -u > next.keys
+
+          awk -F'\t' 'NR==FNR{k[$1 FS $2]=1; next} !(($1 FS $2) in k)' next.keys release.tsv > resolved.tsv
+          awk -F'\t' 'NR==FNR{k[$1 FS $2]=1; next}  (($1 FS $2) in k)' next.keys release.tsv > unresolved.tsv
+
+          table() {
+            echo "| Vulnerability | Package | Release version | Severity | Fixed in |"
+            echo "|---|---|---|---|---|"
+            awk -F'\t' '{printf "| %s | %s | %s | %s | %s |\n", $1, $2, $3, $4, $5}' "$1"
+          }
+
+          RESOLVED=$(wc -l < resolved.tsv)
+          UNRESOLVED=$(wc -l < unresolved.tsv)
+          echo "resolved=$RESOLVED" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Release \`${{ needs.scan-release.outputs.tag }}\` vs \`${{ needs.scan-next.outputs.ref }}\`"
+            echo
+            echo "### Fixed by releasing now ($RESOLVED)"
+            [ "$RESOLVED" -gt 0 ] && table resolved.tsv || echo "_None_"
+            echo
+            echo "### Still present on \`${{ needs.scan-next.outputs.ref }}\` ($UNRESOLVED)"
+            [ "$UNRESOLVED" -gt 0 ] && table unresolved.tsv || echo "_None_"
+          } | tee -a "$GITHUB_STEP_SUMMARY" > report.md
+
+          {
+            echo "Release **${{ needs.scan-release.outputs.tag }}** has **$RESOLVED** known vulnerabilities"
+            echo "that are already fixed on \`${{ needs.scan-next.outputs.ref }}\`. Cutting a release would resolve them."
+            echo
+            table resolved.tsv
+            echo
+            echo "_$UNRESOLVED further finding(s) are also present on \`${{ needs.scan-next.outputs.ref }}\` and are not listed._"
+            echo
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } | head -c 60000 > issue.md
+
+      - name: Open / update / close tracking issue
+        env:
+          TITLE: "Vulnerabilities fixed by next release"
+        run: |
+          NUM=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --search "in:title \"$TITLE\"" --json number,title \
+            -q '.[] | select(.title == env.TITLE) | .number' | head -n1)
+
+          if [ "${{ steps.diff.outputs.resolved }}" -gt 0 ]; then
+            if [ -n "$NUM" ]; then
+              gh issue edit "$NUM" --repo "$GITHUB_REPOSITORY" --body-file issue.md
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file issue.md
+            fi
+          elif [ -n "$NUM" ]; then
+            gh issue close "$NUM" --repo "$GITHUB_REPOSITORY" \
+              --comment "No release vulnerabilities are fixed on \`${{ needs.scan-next.outputs.ref }}\` any more (released, or fix not yet merged)."
+          fi
