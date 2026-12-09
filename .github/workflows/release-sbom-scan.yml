@@ -1,0 +1,90 @@
+name: Scan latest release SBOM
+
+on:
+  schedule:
+    - cron: "0 22 * * *" # 06:00 AWST daily
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to scan (blank = latest)"
+        required: false
+
+permissions:
+  contents: read          # download release assets
+  security-events: write  # upload SARIF to code scanning
+  issues: write           # open/update tracking issue
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SBOM_PATTERN: "*.sbom.json" # adjust: e.g. "*.cdx.json", "*sbom*"
+    steps:
+      - name: Resolve release tag
+        id: rel
+        run: |
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            TAG=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Download SBOM(s)
+        run: |
+          mkdir -p sbom
+          gh release download "${{ steps.rel.outputs.tag }}" \
+            --repo "$GITHUB_REPOSITORY" --pattern "$SBOM_PATTERN" --dir sbom
+          ls -l sbom
+
+      - name: Install Grype
+        id: grype
+        uses: anchore/scan-action/download-grype@v7
+
+      - name: Scan SBOM(s)
+        id: scan
+        run: |
+          GRYPE="${{ steps.grype.outputs.cmd }}"
+          mkdir -p out
+          echo "## Vulnerabilities in release \`${{ steps.rel.outputs.tag }}\`" >> "$GITHUB_STEP_SUMMARY"
+          total=0
+          for f in sbom/*; do
+            name=$(basename "$f")
+            "$GRYPE" "sbom:$f" \
+              -o table="out/$name.txt" \
+              -o sarif="out/$name.sarif" \
+              -o json="out/$name.json"
+            count=$(jq '.matches | length' "out/$name.json")
+            total=$((total + count))
+            {
+              echo "### $name ($count findings)"
+              echo '```'
+              cat "out/$name.txt"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          done
+          echo "total=$total" >> "$GITHUB_OUTPUT"
+
+      - name: Upload SARIF to code scanning
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: out
+          # Fixed category: each run replaces the previous release's results,
+          # so alerts auto-close once a new release no longer has them.
+          category: release-sbom
+
+      - name: Open / update tracking issue
+        if: steps.scan.outputs.total != '0'
+        run: |
+          TITLE="Vulnerabilities in latest release"
+          BODY=$(printf 'Release **%s** has **%s** known vulnerabilities.\n\nRun: %s/%s/actions/runs/%s\n\n' \
+            "${{ steps.rel.outputs.tag }}" "${{ steps.scan.outputs.total }}" \
+            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
+          BODY+=$(cat out/*.txt | head -c 60000 | sed '1s/^/```\n/;$s/$/\n```/')
+          NUM=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --search "in:title \"$TITLE\"" --json number -q '.[0].number')
+          if [ -n "$NUM" ]; then
+            gh issue edit "$NUM" --repo "$GITHUB_REPOSITORY" --body "$BODY"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$BODY"
+          fi
