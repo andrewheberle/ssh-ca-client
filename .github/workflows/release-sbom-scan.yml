@@ -10,16 +10,23 @@ on:
         required: false
 
 permissions:
-  contents: read          # download release assets
+  contents: read          # download release assets, checkout
   security-events: write  # upload SARIF to code scanning
-  issues: write           # open/update tracking issue
+  issues: write           # open/update/close tracking issue
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  SBOM_PATTERN: "*.sbom.json"                    # release asset pattern, e.g. "*.sbom.json"
+  RP_BRANCH: "release-please--branches--main"    # release-please PR branch; falls back to default branch
 
 jobs:
-  scan:
+  # ---------------------------------------------------------------------------
+  # 1. Scan the SBOM(s) attached to the latest release
+  # ---------------------------------------------------------------------------
+  scan-release:
     runs-on: ubuntu-latest
-    env:
-      GH_TOKEN: ${{ github.token }}
-      SBOM_PATTERN: "*.sbom.json" # adjust: e.g. "*.cdx.json", "*sbom*"
+    outputs:
+      tag: ${{ steps.rel.outputs.tag }}
     steps:
       - name: Resolve release tag
         id: rel
@@ -41,50 +48,143 @@ jobs:
         id: grype
         uses: anchore/scan-action/download-grype@v7
 
-      - name: Scan SBOM(s)
-        id: scan
+      - name: Scan release SBOM(s)
         run: |
-          GRYPE="${{ steps.grype.outputs.cmd }}"
           mkdir -p out
-          echo "## Vulnerabilities in release \`${{ steps.rel.outputs.tag }}\`" >> "$GITHUB_STEP_SUMMARY"
-          total=0
           for f in sbom/*; do
             name=$(basename "$f")
-            "$GRYPE" "sbom:$f" \
-              -o table="out/$name.txt" \
+            "${{ steps.grype.outputs.cmd }}" "sbom:$f" \
               -o sarif="out/$name.sarif" \
               -o json="out/$name.json"
-            count=$(jq '.matches | length' "out/$name.json")
-            total=$((total + count))
-            {
-              echo "### $name ($count findings)"
-              echo '```'
-              cat "out/$name.txt"
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
           done
-          echo "total=$total" >> "$GITHUB_OUTPUT"
 
       - name: Upload SARIF to code scanning
         uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: out
-          # Fixed category: each run replaces the previous release's results,
-          # so alerts auto-close once a new release no longer has them.
           category: release-sbom
 
-      - name: Open / update tracking issue
-        if: steps.scan.outputs.total != '0'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-scan
+          path: out/*.json
+
+  # ---------------------------------------------------------------------------
+  # 2. Scan what the NEXT release would contain (release-please branch, else default)
+  # ---------------------------------------------------------------------------
+  scan-next:
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.ref.outputs.ref }}
+    steps:
+      - name: Resolve branch
+        id: ref
         run: |
-          TITLE="Vulnerabilities in latest release"
-          BODY=$(printf 'Release **%s** has **%s** known vulnerabilities.\n\nRun: %s/%s/actions/runs/%s\n\n' \
-            "${{ steps.rel.outputs.tag }}" "${{ steps.scan.outputs.total }}" \
-            "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID")
-          BODY+=$(cat out/*.txt | head -c 60000 | sed '1s/^/```\n/;$s/$/\n```/')
-          NUM=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
-            --search "in:title \"$TITLE\"" --json number -q '.[0].number')
-          if [ -n "$NUM" ]; then
-            gh issue edit "$NUM" --repo "$GITHUB_REPOSITORY" --body "$BODY"
+          if gh api "repos/$GITHUB_REPOSITORY/branches/$RP_BRANCH" --silent 2>/dev/null; then
+            REF="$RP_BRANCH"
           else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body "$BODY"
+            REF=$(gh api "repos/$GITHUB_REPOSITORY" -q .default_branch)
+          fi
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.ref.outputs.ref }}
+
+      # Ideally generate this SBOM the same way your release pipeline does,
+      # so both sides catalogue the same package types. Replace this step if not.
+      - name: Generate SBOM
+        uses: anchore/sbom-action@v0
+        with:
+          path: .
+          format: spdx-json
+          output-file: next.spdx.json
+          upload-artifact: false
+
+      - name: Install Grype
+        id: grype
+        uses: anchore/scan-action/download-grype@v7
+
+      - name: Scan next-release SBOM
+        run: |
+          mkdir -p out
+          "${{ steps.grype.outputs.cmd }}" sbom:next.spdx.json -o json=out/next.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: next-scan
+          path: out/next.json
+
+  # ---------------------------------------------------------------------------
+  # 3. Diff: which release CVEs would a new release actually fix?
+  # ---------------------------------------------------------------------------
+  compare:
+    runs-on: ubuntu-latest
+    needs: [scan-release, scan-next]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: results
+
+      - name: Diff findings
+        id: diff
+        run: |
+          # Key = vuln ID + package name (version differs between release and branch)
+          jq -r '.matches[] | [.vulnerability.id, .artifact.name, .artifact.version,
+                  .vulnerability.severity, ((.vulnerability.fix.versions // []) | join(", "))] | @tsv' \
+            results/release-scan/*.json | sort -u > release.tsv
+          jq -r '.matches[] | [.vulnerability.id, .artifact.name] | @tsv' \
+            results/next-scan/next.json | sort -u > next.keys
+
+          awk -F'\t' 'NR==FNR{k[$1 FS $2]=1; next} !(($1 FS $2) in k)' next.keys release.tsv > resolved.tsv
+          awk -F'\t' 'NR==FNR{k[$1 FS $2]=1; next}  (($1 FS $2) in k)' next.keys release.tsv > unresolved.tsv
+
+          table() {
+            echo "| Vulnerability | Package | Release version | Severity | Fixed in |"
+            echo "|---|---|---|---|---|"
+            awk -F'\t' '{printf "| %s | %s | %s | %s | %s |\n", $1, $2, $3, $4, $5}' "$1"
+          }
+
+          RESOLVED=$(wc -l < resolved.tsv)
+          UNRESOLVED=$(wc -l < unresolved.tsv)
+          echo "resolved=$RESOLVED" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## Release \`${{ needs.scan-release.outputs.tag }}\` vs \`${{ needs.scan-next.outputs.ref }}\`"
+            echo
+            echo "### Fixed by releasing now ($RESOLVED)"
+            [ "$RESOLVED" -gt 0 ] && table resolved.tsv || echo "_None_"
+            echo
+            echo "### Still present on \`${{ needs.scan-next.outputs.ref }}\` ($UNRESOLVED)"
+            [ "$UNRESOLVED" -gt 0 ] && table unresolved.tsv || echo "_None_"
+          } | tee -a "$GITHUB_STEP_SUMMARY" > report.md
+
+          {
+            echo "Release **${{ needs.scan-release.outputs.tag }}** has **$RESOLVED** known vulnerabilities"
+            echo "that are already fixed on \`${{ needs.scan-next.outputs.ref }}\`. Cutting a release would resolve them."
+            echo
+            table resolved.tsv
+            echo
+            echo "_$UNRESOLVED further finding(s) are also present on \`${{ needs.scan-next.outputs.ref }}\` and are not listed._"
+            echo
+            echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } | head -c 60000 > issue.md
+
+      - name: Open / update / close tracking issue
+        env:
+          TITLE: "Vulnerabilities fixed by next release"
+        run: |
+          NUM=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --search "in:title \"$TITLE\"" --json number,title \
+            -q '.[] | select(.title == env.TITLE) | .number' | head -n1)
+
+          if [ "${{ steps.diff.outputs.resolved }}" -gt 0 ]; then
+            if [ -n "$NUM" ]; then
+              gh issue edit "$NUM" --repo "$GITHUB_REPOSITORY" --body-file issue.md
+            else
+              gh issue create --repo "$GITHUB_REPOSITORY" --title "$TITLE" --body-file issue.md
+            fi
+          elif [ -n "$NUM" ]; then
+            gh issue close "$NUM" --repo "$GITHUB_REPOSITORY" \
+              --comment "No release vulnerabilities are fixed on \`${{ needs.scan-next.outputs.ref }}\` any more (released, or fix not yet merged)."
           fi
