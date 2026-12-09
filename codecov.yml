@@ -1,2 +1,11 @@
 ignore:
   - "**/*.gen.go"
+coverage:
+  status:
+    project:
+      default:
+        # Some tests take timing-dependent paths, such as retries, so a few
+        # lines are hit in some runs and not others: total coverage moves by
+        # up to about 0.05% with no code changed. Allow that, and still fail
+        # a real drop.
+        threshold: 0.1%
