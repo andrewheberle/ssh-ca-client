@@ -9,10 +9,7 @@ on:
         description: "Release tag to scan (blank = latest)"
         required: false
 
-permissions:
-  contents: read          # download release assets, checkout
-  security-events: write  # upload SARIF to code scanning
-  issues: write           # open/update/close tracking issue
+permissions: {}
 
 env:
   GH_TOKEN: ${{ github.token }}
@@ -20,9 +17,13 @@ env:
   RP_BRANCH: "release-please--branches--main"    # release-please PR branch; falls back to default branch
   # Release tooling is pinned, so a new release of a tool can't change the
   # build between CI and tagging. Renovate updates GORELEASER_VERSION, and
-  # build.yml and release.yml must use the same versions.
+  # build.yml, release.yml and release-sbom-scan.yml must use the same
+  # versions.
   # renovate: datasource=github-releases depName=goreleaser/goreleaser
   GORELEASER_VERSION: v2.20.5
+  # The vulnerability database is still updated on every run.
+  # renovate: datasource=github-releases depName=anchore/grype
+  GRYPE_VERSION: v0.122.1
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -30,28 +31,45 @@ jobs:
   # ---------------------------------------------------------------------------
   scan-release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read          # download release assets, resolve default branch
+      security-events: write  # upload SARIF to code scanning
     outputs:
       tag: ${{ steps.rel.outputs.tag }}
     steps:
-      - name: Resolve release tag
+      # The SARIF is always uploaded against the default branch, so a manual
+      # run from another branch doesn't put release alerts on that branch.
+      - name: Resolve release tag and default branch
         id: rel
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          TAG="${{ inputs.tag }}"
+          TAG="$INPUT_TAG"
           if [ -z "$TAG" ]; then
             TAG=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
           fi
-          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          BRANCH=$(gh api "repos/$GITHUB_REPOSITORY" -q .default_branch)
+          SHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/$BRANCH" -q .sha)
+          {
+            echo "tag=$TAG"
+            echo "ref=refs/heads/$BRANCH"
+            echo "sha=$SHA"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Download SBOM(s)
+        env:
+          TAG: ${{ steps.rel.outputs.tag }}
         run: |
           mkdir -p sbom
-          gh release download "${{ steps.rel.outputs.tag }}" \
+          gh release download "$TAG" \
             --repo "$GITHUB_REPOSITORY" --pattern "$SBOM_PATTERN" --dir sbom
           ls -l sbom
 
       - name: Install Grype
         id: grype
         uses: anchore/scan-action/download-grype@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2 # v7.4.0
+        with:
+          grype-version: ${{ env.GRYPE_VERSION }}
 
       - name: Scan release SBOM(s)
         run: |
@@ -81,8 +99,10 @@ jobs:
       - name: Upload SARIF to code scanning
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
-          sarif_file: out
+          sarif_file: release.sarif
           category: release-sbom
+          ref: ${{ steps.rel.outputs.ref }}
+          sha: ${{ steps.rel.outputs.sha }}
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -94,13 +114,20 @@ jobs:
   # ---------------------------------------------------------------------------
   scan-next:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read       # checkout
+      pull-requests: read  # find the open release PR
     outputs:
       ref: ${{ steps.ref.outputs.ref }}
     steps:
+      # Only an open release PR counts: a branch left behind after a release
+      # PR is merged would hold the code that was just released.
       - name: Resolve branch
         id: ref
         run: |
-          if gh api "repos/$GITHUB_REPOSITORY/branches/$RP_BRANCH" --silent 2>/dev/null; then
+          PR=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$RP_BRANCH" \
+            --state open --json number -q '.[0].number')
+          if [ -n "$PR" ]; then
             REF="$RP_BRANCH"
           else
             REF=$(gh api "repos/$GITHUB_REPOSITORY" -q .default_branch)
@@ -111,6 +138,7 @@ jobs:
         with:
           ref: ${{ steps.ref.outputs.ref }}
           fetch-depth: 0 # GoReleaser needs tags/history
+          persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -131,6 +159,8 @@ jobs:
       - name: Install Grype
         id: grype
         uses: anchore/scan-action/download-grype@e1165082ffb1fe366ebaf02d8526e7c4989ea9d2 # v7.4.0
+        with:
+          grype-version: ${{ env.GRYPE_VERSION }}
 
       - name: Scan next-release SBOM(s)
         run: |
@@ -173,10 +203,29 @@ jobs:
           awk -F'\t' 'NR==FNR{k[$1 FS $2]=1; next} !(($1 FS $2) in k)' next.keys release.tsv > resolved.tsv
           awk -F'\t' 'NR==FNR{k[$1 FS $2]=1; next}  (($1 FS $2) in k)' next.keys release.tsv > unresolved.tsv
 
+          # Max table rows in the issue body
+          ISSUE_MAX_ROWS=250
+
+          # Shown once per document; maps the severity icons used in table()
+          LEGEND='Severity: 🔴 Critical · 🟠 High · 🟡 Medium · 🟢 Low · ⚪ Negligible · ⚫ Unknown'
+
+          # $1 = tsv file, $2 = optional max rows (0 or unset = no limit)
+          # Sorts Critical, High, Medium, Low, Negligible, then anything else,
+          # with vuln ID and package name as tiebreakers. Severity is shown as an icon;
+          # values with no icon defined are printed as their original text.
           table() {
             echo "| Vulnerability | Package | Release version | Severity | Fixed in |"
             echo "|---|---|---|---|---|"
-            awk -F'\t' '{printf "| %s | %s | %s | %s | %s |\n", $1, $2, $3, $4, $5}' "$1"
+            awk -F'\t' 'BEGIN { OFS="\t"
+                                r["critical"]=0; r["high"]=1; r["medium"]=2; r["low"]=3; r["negligible"]=4
+                                i["critical"]="🔴"; i["high"]="🟠"; i["medium"]="🟡"; i["low"]="🟢"; i["negligible"]="⚪"; i["unknown"]="⚫" }
+                        { s = tolower($4)
+                          print ((s in r) ? r[s] : 5), $1, $2, $3, ((s in i) ? i[s] : $4), $5 }' "$1" \
+              | sort -t$'\t' -k1,1n -k2,2 -k3,3 \
+              | cut -f2- \
+              | awk -F'\t' -v max="${2:-0}" \
+                  'max > 0 && NR > max { next }
+                   { printf "| %s | %s | %s | %s | %s |\n", $1, $2, $3, $4, $5 }'
           }
 
           RESOLVED=$(wc -l < resolved.tsv)
@@ -185,6 +234,8 @@ jobs:
 
           {
             echo "## Release \`${{ needs.scan-release.outputs.tag }}\` vs \`${{ needs.scan-next.outputs.ref }}\`"
+            echo
+            echo "$LEGEND"
             echo
             echo "### Fixed by releasing now ($RESOLVED)"
             [ "$RESOLVED" -gt 0 ] && table resolved.tsv || echo "_None_"
@@ -195,14 +246,20 @@ jobs:
 
           {
             echo "Release **${{ needs.scan-release.outputs.tag }}** has **$RESOLVED** known vulnerabilities"
-            echo "that are already fixed on \`${{ needs.scan-next.outputs.ref }}\`. Cutting a release would resolve them."
+            echo "that are already fixed on \`${{ needs.scan-next.outputs.ref }}\`. Merging a release PR would resolve them."
             echo
-            table resolved.tsv
+            echo "$LEGEND"
+            echo
+            table resolved.tsv "$ISSUE_MAX_ROWS"
+            if [ "$RESOLVED" -gt "$ISSUE_MAX_ROWS" ]; then
+              echo
+              echo "_Showing $ISSUE_MAX_ROWS of $RESOLVED fixed findings (Critical and High first). The full list is in the workflow run summary._"
+            fi
             echo
             echo "_$UNRESOLVED further finding(s) are also present on \`${{ needs.scan-next.outputs.ref }}\` and are not listed._"
             echo
             echo "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          } | head -c 60000 > issue.md
+          } > issue.md
 
       - name: Open / update / close tracking issue
         env:

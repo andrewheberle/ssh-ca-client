@@ -11,7 +11,8 @@ permissions: {}
 env:
   # Release tooling is pinned, so a new release of a tool can't change the
   # build between CI and tagging. Renovate updates GORELEASER_VERSION, and
-  # build.yml and release.yml must use the same versions.
+  # build.yml, release.yml and release-sbom-scan.yml must use the same
+  # versions.
   # renovate: datasource=github-releases depName=goreleaser/goreleaser
   GORELEASER_VERSION: v2.20.5
   # snapcraft's major version track. Renovate doesn't update snap channels,
