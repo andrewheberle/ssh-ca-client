@@ -27,7 +27,7 @@ Run these before considering any change complete:
 - End-to-end test (needs Node.js 24+ and npm): `go test -tags e2e -race ./internal/e2e/...`; set `E2E_CA_RUNTIME=workerd` to run the CA under workerd instead of Node.js, and run both when changing the harness
 - Sync API schema after changing the pinned CA version (needs Node.js and npm): `npm ci --prefix internal/e2e/testdata/ca && npm run sync-schema --prefix internal/e2e/testdata/ca`
 - Vet: `go vet ./...`
-- Lint: `golangci-lint run`
+- Lint: `golangci-lint run` or `actionlint` for workflow changes m
 - Format: `gofmt -s -w .` (or `goimports`); never commit unformatted code
 
 ## Code conventions
