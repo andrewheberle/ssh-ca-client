@@ -12,7 +12,7 @@ require (
 	github.com/andrewheberle/simplecommand v0.8.0
 	github.com/andrewheberle/sshagent v1.1.0
 	github.com/bep/simplecobra v0.8.0
-	github.com/coreos/go-oidc/v3 v3.21.0
+	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/forfuncsake/krl v0.1.0
 	github.com/gen2brain/beeep v0.12.0
 	github.com/go-jose/go-jose/v4 v4.1.9
