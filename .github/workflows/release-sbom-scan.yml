@@ -239,10 +239,10 @@ jobs:
             echo "$LEGEND"
             echo
             echo "### Fixed by releasing now ($RESOLVED)"
-            [ "$RESOLVED" -gt 0 ] && table resolved.tsv || echo "_None_"
+            [ "$RESOLVED" -gt "0" ] && table resolved.tsv || echo "_None_"
             echo
             echo "### Still present on \`${{ needs.scan-next.outputs.ref }}\` ($UNRESOLVED)"
-            [ "$UNRESOLVED" -gt 0 ] && table unresolved.tsv || echo "_None_"
+            [ "$UNRESOLVED" -gt "0" ] && table unresolved.tsv || echo "_None_"
           } | tee -a "$GITHUB_STEP_SUMMARY" > report.md
 
           {
