@@ -251,7 +251,7 @@ jobs:
         with:
           channel: ${{ env.SNAPCRAFT_CHANNEL }}
       - name: Upload to Snap Store
-        run: find dist -name *.snap -exec snapcraft upload {} --release=edge \;
+        run: find dist -name "*.snap" -exec snapcraft upload {} --release=edge \;
         env:
           TERM: dumb
     env:
