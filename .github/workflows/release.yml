@@ -85,7 +85,7 @@ jobs:
       # a prerelease goes to the candidate channel, not stable, matching the
       # apt job, which skips prereleases, and GoReleaser's prerelease: auto
       - name: Upload to Snap Store
-        run: find dist -name *.snap -exec snapcraft upload {} --release="$SNAP_CHANNEL" \;
+        run: find dist -name "*.snap" -exec snapcraft upload {} --release="$SNAP_CHANNEL" \;
         env:
           TERM: dumb
           SNAP_CHANNEL: ${{ contains(github.ref_name, '-') && 'candidate' || 'stable' }}
@@ -95,6 +95,7 @@ jobs:
   msi:
     name: msi
     runs-on: ubuntu-latest
+    environment: release
     container:
       image: debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
     permissions:
@@ -117,6 +118,33 @@ jobs:
         with:
           name: dist-artifact
           path: dist
+      - name: Azure login
+        uses: azure/login@cb79c773a3cfa27f31f25eb3f677781210c9ce3d # v1.6.1
+        with:
+          client-id: ${{ secrets.ENTRA_CLIENT_ID }}
+          tenant-id: ${{ secrets.ENTRA_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign dist artifacts
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: https://swn.codesigning.azure.net/
+          signing-account-name: ${{ env.SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ env.CERTIFICATE_PROFILE_NAME }}
+          files-folder: ${{ github.workspace }}\dist
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
       # named to match the GoReleaser packages, such as the .deb files
       - name: Build MSI
         run: |
@@ -124,7 +152,27 @@ jobs:
           templates/build-msi.sh "$GITHUB_REF_NAME" "$msi"
           mkdir -p msi
           mv "$msi" msi/
-          cd msi && sha256sum -- *.msi > "$RUNNER_TEMP/msi.sha256"
+      - name: Sign MSI
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: https://swn.codesigning.azure.net/
+          signing-account-name: ${{ env.SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ env.CERTIFICATE_PROFILE_NAME }}
+          files-folder: ${{ github.workspace }}\msi
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
       - name: Attest MSI
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:

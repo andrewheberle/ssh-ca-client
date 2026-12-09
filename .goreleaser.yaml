@@ -162,8 +162,10 @@ sboms:
   - id: package
     artifacts: package
     disable: false
+    args: ["$artifact", "--output", "spdx-json=$document", "--enrich", "all"]
   - artifacts: archive
     disable: false
+    args: ["$artifact", "--output", "spdx-json=$document", "--enrich", "all"]
 
 snapcrafts:
   - id: snap
