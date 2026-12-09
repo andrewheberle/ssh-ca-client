@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.2.1](https://github.com/andrewheberle/ssh-ca-client/compare/v1.2.0...v1.2.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **deps:** update go toolchain directive to v1.27.5 ([#314](https://github.com/andrewheberle/ssh-ca-client/issues/314)) ([95845ab](https://github.com/andrewheberle/ssh-ca-client/commit/95845ab238843bce4353d732d3922ec080d597a0))
+* **deps:** update module github.com/coreos/go-oidc/v3 to v3.22.0 ([#308](https://github.com/andrewheberle/ssh-ca-client/issues/308)) ([b143078](https://github.com/andrewheberle/ssh-ca-client/commit/b143078553fac6cd23a04c724195bcc5a3170545))
+* **deps:** update module github.com/hiddeco/sshsig to v0.6.0 ([#306](https://github.com/andrewheberle/ssh-ca-client/issues/306)) ([2388d8d](https://github.com/andrewheberle/ssh-ca-client/commit/2388d8dee079bfb5930ebc98c632ba3e88ffa8c3))
+* **deps:** update module github.com/oapi-codegen/runtime to v1.10.0 ([#313](https://github.com/andrewheberle/ssh-ca-client/issues/313)) ([dc4e2cf](https://github.com/andrewheberle/ssh-ca-client/commit/dc4e2cf9ba898aae4fd025caf06aee752409857f))
+
 ## [1.2.0](https://github.com/andrewheberle/ssh-ca-client/compare/v1.1.0...v1.2.0) (2026-11-21)
 
 
