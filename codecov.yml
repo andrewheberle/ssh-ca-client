@@ -1,3 +1,10 @@
+codecov:
+  notify:
+    # Every run uploads two reports: the client on Linux and on Windows,
+    # A commit missing one, such as when a job's tests fail, reports
+    # nothing rather than a partial total, which would otherwise become
+    # the base that later pull requests are compared with.
+    after_n_builds: 2
 ignore:
   - "**/*.gen.go"
 coverage:
