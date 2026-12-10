@@ -116,8 +116,8 @@ jobs:
         uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
           endpoint: https://swn.codesigning.azure.net/
-          signing-account-name: ${{ env.SIGNING_ACCOUNT_NAME }}
-          certificate-profile-name: ${{ env.CERTIFICATE_PROFILE_NAME }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ vars.CERTIFICATE_PROFILE_NAME }}
           files-folder: ${{ github.workspace }}\dist
           files-folder-filter: exe
           file-digest: SHA256
@@ -183,7 +183,7 @@ jobs:
     environment: release
     permissions:
       id-token: write
-    needs: client
+    needs: msi
     steps:
       - name: Download MSI artifact
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -200,8 +200,8 @@ jobs:
         uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
           endpoint: https://swn.codesigning.azure.net/
-          signing-account-name: ${{ env.SIGNING_ACCOUNT_NAME }}
-          certificate-profile-name: ${{ env.CERTIFICATE_PROFILE_NAME }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT_NAME }}
+          certificate-profile-name: ${{ vars.CERTIFICATE_PROFILE_NAME }}
           files-folder: ${{ github.workspace }}\msi
           files-folder-filter: msi
           file-digest: SHA256
