@@ -120,6 +120,7 @@ jobs:
           certificate-profile-name: ${{ vars.CERTIFICATE_PROFILE_NAME }}
           files-folder: ${{ github.workspace }}\dist
           files-folder-filter: exe
+          files-folder-recurse: true
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
@@ -139,6 +140,7 @@ jobs:
           name: signed-dist-artifact
           path: dist
           retention-days: 1
+
   msi:
     name: msi
     runs-on: ubuntu-latest
