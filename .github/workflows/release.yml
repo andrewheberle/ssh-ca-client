@@ -92,27 +92,15 @@ jobs:
     env:
       SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
 
-  msi:
-    name: msi
-    runs-on: ubuntu-latest
+  sign:
+    name: sign
+    runs-on: windows-latest
     environment: release
-    # container:
-    #   image: debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
     permissions:
       contents: read
       id-token: write
-      attestations: write
     needs: client
     steps:
-      - name: Install wixl
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ca-certificates git wixl wixl-data
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
       - name: Download artifacts
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -145,6 +133,36 @@ jobs:
           exclude-azure-powershell-credential: true
           exclude-azure-developer-cli-credential: true
           exclude-interactive-browser-credential: true
+      - name: Upload signed build artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-dist-artifact
+          path: dist
+          retention-days: 1
+  msi:
+    name: msi
+    runs-on: ubuntu-latest
+    # container:
+    #   image: debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+    permissions:
+      contents: read
+      attestations: write
+    needs: sign
+    steps:
+      - name: Install wixl
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ca-certificates git wixl wixl-data
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Download signed artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-dist-artifact
+          path: dist
       # named to match the GoReleaser packages, such as the .deb files
       - name: Build MSI
         run: |
@@ -152,14 +170,40 @@ jobs:
           templates/build-msi.sh "$GITHUB_REF_NAME" "$msi"
           mkdir -p msi
           mv "$msi" msi/
-      - name: Sign MSI
+      - name: Upload MSI as artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msi-artifact
+          path: msi/*.msi
+          retention-days: 1
+
+  sign-msi:
+    name: sign MSI
+    runs-on: windows-latest
+    environment: release
+    permissions:
+      id-token: write
+    needs: client
+    steps:
+      - name: Download MSI artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: msi-artifact
+          path: msi
+      - name: Azure login
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ secrets.ENTRA_CLIENT_ID }}
+          tenant-id: ${{ secrets.ENTRA_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign MSI artifact
         uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
         with:
           endpoint: https://swn.codesigning.azure.net/
           signing-account-name: ${{ env.SIGNING_ACCOUNT_NAME }}
           certificate-profile-name: ${{ env.CERTIFICATE_PROFILE_NAME }}
           files-folder: ${{ github.workspace }}\msi
-          files-folder-filter: exe
+          files-folder-filter: msi
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
@@ -173,16 +217,34 @@ jobs:
           exclude-azure-powershell-credential: true
           exclude-azure-developer-cli-credential: true
           exclude-interactive-browser-credential: true
+      - name: Upload signed MSI artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-msi-artifact
+          path: msi/*.msi
+          retention-days: 1
+
+  attest-msi:
+    name: attest MSI
+    runs-on: ubuntu-latest
+    # container:
+    #   image: debian:trixie@sha256:3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2
+    permissions:
+      attestations: write
+    needs: sign-msi
+    steps:
+      - name: Download signed MSI artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed-msi-artifact
+          path: msi
+      - name: Checksum MSI
+        run: |
+          cd msi && sha256sum -- *.msi > "$RUNNER_TEMP/msi.sha256"
       - name: Attest MSI
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-checksums: ${{ runner.temp }}/msi.sha256
-      - name: Upload MSI as artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: msi-artifact
-          path: msi/*.msi
-          retention-days: 1
 
   # GoReleaser leaves the release as a draft, as an immutable release can't
   # have assets added once published, so the MSI is added here before the
@@ -206,7 +268,7 @@ jobs:
       - name: Download MSI
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: msi-artifact
+          name: signed-msi-artifact
           path: msi
       # GoReleaser signs checksums.txt before the MSI is built, so the MSI is
       # added and the file signed again with the same command GoReleaser uses.

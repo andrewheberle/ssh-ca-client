@@ -1,14 +1,5 @@
 # Changelog
 
-## [1.2.2](https://github.com/andrewheberle/ssh-ca-client/compare/v1.2.1...v1.2.2) (2026-12-10)
-
-
-### Bug Fixes
-
-* **ci:** sign executables and MSI on Windows ([8534227](https://github.com/andrewheberle/ssh-ca-client/commit/8534227ec6bd98b6501c751e19b84579a70d5294))
-* **deps:** update module golang.org/x/crypto to v0.61.0 ([#312](https://github.com/andrewheberle/ssh-ca-client/issues/312)) ([67d589e](https://github.com/andrewheberle/ssh-ca-client/commit/67d589e0f98f563494db50d7846bb6025d825a95))
-* **deps:** update module golang.org/x/sys to v0.51.0 ([#325](https://github.com/andrewheberle/ssh-ca-client/issues/325)) ([19434fb](https://github.com/andrewheberle/ssh-ca-client/commit/19434fb34697f5310f02413f393b54b7dbb68da4))
-
 ## [1.2.1](https://github.com/andrewheberle/ssh-ca-client/compare/v1.2.0...v1.2.1) (2026-12-09)
 
 
