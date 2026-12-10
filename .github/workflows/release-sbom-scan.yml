@@ -20,7 +20,7 @@ env:
   # build.yml, release.yml and release-sbom-scan.yml must use the same
   # versions.
   # renovate: datasource=github-releases depName=goreleaser/goreleaser
-  GORELEASER_VERSION: v2.20.5
+  GORELEASER_VERSION: v2.20.6
   # The vulnerability database is still updated on every run.
   # renovate: datasource=github-releases depName=anchore/grype
   GRYPE_VERSION: v0.122.1
