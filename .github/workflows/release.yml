@@ -260,7 +260,7 @@ jobs:
     permissions:
       contents: write
       id-token: write
-    needs: [sign-msi, snapcraft, repo]
+    needs: [attest-msi, snapcraft, repo]
     if: ${{ !cancelled() && needs.sign-msi.result == 'success' && needs.snapcraft.result == 'success' && (needs.repo.result == 'success' || needs.repo.result == 'skipped') }}
     steps:
       - name: Download GoReleaser artifacts
