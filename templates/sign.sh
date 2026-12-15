@@ -1,5 +1,6 @@
 #!/bin/sh
-# Authenticode-sign a Windows file with Azure Artifact Signing, through jsign.
+# Authenticode-sign a Windows file with Azure Artifact Signing, through jsign
+# (docs/adr/0006).
 # GoReleaser runs it after building each binary, before it's archived or
 # checksummed, so the zip and the MSI hold the same signed exe, and the
 # Release workflow runs it on the MSI.
