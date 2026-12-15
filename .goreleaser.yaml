@@ -19,6 +19,13 @@ builds:
       - windows
     main: ./cmd/ssh-ca-client-cli
     mod_timestamp: "{{ .CommitTimestamp }}"
+    # Signs each Windows exe as it's built, before it's archived or
+    # checksummed, so the zip and the MSI hold the same signed exe. It signs
+    # only in release.yml, which sets SSH_CA_CLIENT_SIGN=1.
+    hooks:
+      post:
+        - cmd: templates/sign.sh {{ .Os }} {{ .Path }}
+          output: true
     ldflags:
       - -s -w -X github.com/andrewheberle/ssh-ca-client/internal/pkg/version.version={{ .Version }} -X main.Date={{ .CommitDate }}
   - id: gui
@@ -35,6 +42,13 @@ builds:
       - windows
     main: ./cmd/ssh-ca-client
     mod_timestamp: "{{ .CommitTimestamp }}"
+    # Signs each Windows exe as it's built, before it's archived or
+    # checksummed, so the zip and the MSI hold the same signed exe. It signs
+    # only in release.yml, which sets SSH_CA_CLIENT_SIGN=1.
+    hooks:
+      post:
+        - cmd: templates/sign.sh {{ .Os }} {{ .Path }}
+          output: true
     ldflags:
       - -s -w -X github.com/andrewheberle/ssh-ca-client/internal/pkg/version.version={{ .Version }} -X main.Date={{ .CommitDate }}
       - '{{ if eq .Os "windows" }}-H=windowsgui{{ end }}'

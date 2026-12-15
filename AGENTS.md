@@ -18,7 +18,7 @@ Certificate Authority](https://github.com/andrewheberle/serverless-ssh-ca).
 - `snap/` - Snap specific scripts and files
 - `systemd/` - Systemd units for host key renewals and the user KRL; included in APT package
 - `systemd-user/` - Systemd user units for the host KRL; included in APT package
-- `templates/` - WiX sources and scripts for the MSI build; built on Linux with `wixl` from msitools (0.106 or later), not the WiX Toolset, so only the WiX v3 subset that `wixl` supports can be used
+- `templates/` - WiX sources and scripts for the MSI build, and `sign.sh`, which Authenticode-signs the Windows exes as GoReleaser builds them and the MSI in releases; built on Linux with `wixl` from msitools (0.106 or later), not the WiX Toolset, so only the WiX v3 subset that `wixl` supports can be used
 
 ## Build, test, lint
 Run these before considering any change complete:
