@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.3](https://github.com/andrewheberle/ssh-ca-client/compare/v1.2.2...v1.2.3) (2026-12-16)
+
+
+### Bug Fixes
+
+* **deps:** update module github.com/zalando/go-keyring to v0.2.9 ([#350](https://github.com/andrewheberle/ssh-ca-client/issues/350)) ([4d74978](https://github.com/andrewheberle/ssh-ca-client/commit/4d7497892f1e8855801b1d10290abe6d7bfe8aa6))
+
 ## [1.2.2](https://github.com/andrewheberle/ssh-ca-client/compare/v1.2.1...v1.2.2) (2026-12-10)
 
 
