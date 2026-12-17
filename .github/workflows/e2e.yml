@@ -213,7 +213,7 @@ jobs:
       # in front of an entry does not disable it, so delete the line instead.
       - name: Check CA schema for breaking changes
         if: ${{ !cancelled() && inputs.ca-ref && runner.os == 'Linux' }}
-        uses: oasdiff/oasdiff-action/breaking@df67b70d103a126bd04891f9cbe153c9b960fdc6 # v0.2.7
+        uses: oasdiff/oasdiff-action/breaking@3fe3c9d05cf99c7b9e85983096bba7cfada9d1d9 # v0.2.8
         with:
           base: internal/pkg/api/openapi.json
           revision: _ca/packages/core/openapi.json
