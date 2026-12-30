@@ -1,8 +1,7 @@
 package cli
 
 // Long descriptions and examples for each command. These are shown by --help
-// and are used to generate the markdown documentation in docs/, so are kept
-// here to be shared between the snap and non-snap command lists.
+// and are used to generate the markdown documentation in docs/.
 //
 // Long descriptions are written as plain text that also renders as markdown.
 
@@ -106,7 +105,7 @@ key failed or the command was interrupted. A failing reload command makes this
 command fail, but the certificates that were written are kept. Without
 --reload-command a reminder to reload sshd is logged instead.
 
-This command is not available on Windows or when installed as a snap.
+This command is not available on Windows.
 
 The --addr option from previous versions has been removed as the listen address
 is now taken from the redirect_url, which must use http.`
@@ -157,9 +156,7 @@ to a file and add the following to /etc/ssh/sshd_config:
 To have ssh reject connections to a server with a revoked host certificate,
 write the host KRL to a file and add the following to ~/.ssh/config:
 
-    RevokedHostKeys /home/example/.ssh/revocation_list
-
-This command is not available when installed as a snap.`
+    RevokedHostKeys /home/example/.ssh/revocation_list`
 
 	krlExample = `# Retrieve the host KRL and verify the signature
 ssh-ca-client-cli krl --host
@@ -210,7 +207,7 @@ revocation list (KRL). Revocation cannot be undone.
 By default the current user certificate is revoked. With --host the current
 certificates for the host keys set by --key are revoked instead, which needs
 read access to the host private keys so should be run as root. Revoking host
-certificates is not available on Windows or when installed as a snap.
+certificates is not available on Windows.
 
 Revocation uses a proof of possession of the private key the certificate was
 issued for, so no login is needed. Once revoked, the certificate is deleted so

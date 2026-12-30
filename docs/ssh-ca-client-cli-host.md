@@ -47,7 +47,7 @@ key failed or the command was interrupted. A failing reload command makes this
 command fail, but the certificates that were written are kept. Without
 --reload-command a reminder to reload sshd is logged instead.
 
-This command is not available on Windows or when installed as a snap.
+This command is not available on Windows.
 
 The --addr option from previous versions has been removed as the listen address
 is now taken from the redirect_url, which must use http.

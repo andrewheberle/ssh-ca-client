@@ -154,7 +154,7 @@ jobs:
         with:
           distribution: goreleaser
           version: ${{ env.GORELEASER_VERSION }}
-          args: release --snapshot --clean --skip=sign,snapcraft
+          args: release --snapshot --clean --skip=sign
 
       - name: Install Grype
         id: grype

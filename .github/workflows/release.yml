@@ -5,9 +5,9 @@ name: Release
 # as they're built, builds and signs the MSI, then publishes the release.
 # Immutable releases are on, so every asset is added before publishing.
 #
-# The snap and apt packages go out only after that, each from a job of its
-# own. So neither offers a version that isn't released, a failure in one
-# doesn't affect the release or the other, and it can be re-run by itself.
+# The apt packages go out only after that, from a job of their own. So apt
+# never offers a version that isn't released, a failure there doesn't affect
+# the release, and it can be re-run by itself.
 #
 # A re-run uses the workflow and scripts of the tag, so a mistake in them
 # can't be fixed for a tag that's already out. .github/scripts and
@@ -30,9 +30,6 @@ env:
   # versions.
   # renovate: datasource=github-releases depName=goreleaser/goreleaser
   GORELEASER_VERSION: v2.20.7
-  # snapcraft's major version track. Renovate doesn't update snap channels,
-  # so move to the next track by hand.
-  SNAPCRAFT_CHANNEL: 9.x/stable
   # jsign's jar and its SHA-256, from the release's asset digest. Update both
   # together, by hand.
   JSIGN_VERSION: "7.6"
@@ -96,10 +93,6 @@ jobs:
           git diff --exit-code -- . || (echo "Generated code is out of date. Please run 'go generate ./...' and commit the changes." && exit 1)
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
-      - name: Install Snapcraft
-        uses: samuelmeuli/action-snapcraft@fceeb3c308e76f3487e72ef608618de625fb7fe8 # v3.0.1
-        with:
-          channel: ${{ env.SNAPCRAFT_CHANNEL }}
       # jsign signs on Linux, with the runner's Java, and its jar is checked
       # against the digest of its GitHub release
       - name: Download jsign
@@ -144,14 +137,6 @@ jobs:
             dist/gui_windows_amd64_v1/ssh-ca-client.exe
             dist/cli_windows_amd64_v1/ssh-ca-client-cli.exe
             dist/checksums.txt
-          if-no-files-found: error
-          retention-days: 7
-      # the release doesn't have these, so the snap job needs them from here
-      - name: Upload the snaps
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: snaps
-          path: dist/*.snap
           if-no-files-found: error
           retention-days: 7
 
@@ -362,66 +347,6 @@ jobs:
           gh release edit "$GITHUB_REF_NAME" --draft=false --latest="$newest"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-  # An older release's run leaves the channel at the newer version
-  snapcraft:
-    name: snap
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    needs: publish
-    environment: release
-    permissions:
-      contents: read
-    # for every tag, so an older release's run can't look before a newer one is
-    # published and move the channel after it. If a third release cancels a
-    # waiting job, re-run it
-    concurrency:
-      group: snap-store
-      cancel-in-progress: false
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Look for a newer release
-        id: newest
-        run: |
-          published="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[] | select(.draft | not) | .tag_name')"
-          newest="$(.github/scripts/is-newest-release.sh "$GITHUB_REF_NAME" <<< "$published")"
-          echo "newest=$newest" >> "$GITHUB_OUTPUT"
-          if [ "$newest" = false ]; then
-            echo "::notice::A newer release than $GITHUB_REF_NAME is out, so its snaps aren't uploaded"
-          fi
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-      - name: Download the snaps
-        if: steps.newest.outputs.newest == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: snaps
-          path: dist
-      - name: Install Snapcraft
-        if: steps.newest.outputs.newest == 'true'
-        uses: samuelmeuli/action-snapcraft@fceeb3c308e76f3487e72ef608618de625fb7fe8 # v3.0.1
-        with:
-          channel: ${{ env.SNAPCRAFT_CHANNEL }}
-      # A prerelease goes to the candidate channel, not stable, matching the
-      # apt job, which skips prereleases, and GoReleaser's prerelease: auto.
-      # Every snap is tried, so one failing doesn't hold back the other
-      # architecture
-      - name: Upload to Snap Store
-        if: steps.newest.outputs.newest == 'true'
-        run: |
-          failed=0
-          for snap in dist/*.snap; do
-            snapcraft upload "$snap" --release="$SNAP_CHANNEL" || failed=1
-          done
-          exit "$failed"
-        env:
-          TERM: dumb
-          SNAP_CHANNEL: ${{ contains(github.ref_name, '-') && 'candidate' || 'stable' }}
-          SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
 
   # prereleases are skipped so they aren't published to the stable codename,
   # matching GoReleaser's prerelease: auto. An older release's run leaves a

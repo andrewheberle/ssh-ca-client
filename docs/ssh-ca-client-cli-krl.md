@@ -37,8 +37,6 @@ write the host KRL to a file and add the following to ~/.ssh/config:
 
     RevokedHostKeys /home/example/.ssh/revocation_list
 
-This command is not available when installed as a snap.
-
 ```
 ssh-ca-client-cli krl [flags] [args]
 ```

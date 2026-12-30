@@ -17,7 +17,6 @@ import (
 // which is reported as information before the configuration is loaded
 func TestExecute_AlreadyRunning(t *testing.T) {
 	state := t.TempDir()
-	t.Setenv("SNAP_USER_COMMON", "")
 	t.Setenv("XDG_STATE_HOME", state)
 
 	dir := filepath.Join(state, names.AppName)

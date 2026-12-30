@@ -90,8 +90,8 @@ Log directory, which contains `tray.log` (when logging to a file) and
 
 The default is `log` inside the state directory, which is
 `%LOCALAPPDATA%\Serverless SSH CA Client` (Windows),
-`$XDG_STATE_HOME/serverless-ssh-ca` or `$HOME/.local/state/serverless-ssh-ca`
-(Linux) or `$SNAP_USER_COMMON` (snap). The lock file that prevents
+or `$XDG_STATE_HOME/serverless-ssh-ca` or
+`$HOME/.local/state/serverless-ssh-ca` (Linux). The lock file that prevents
 more than one instance running is also kept in the state directory.
 
 `--log-file`

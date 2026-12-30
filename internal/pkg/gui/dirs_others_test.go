@@ -11,26 +11,20 @@ import (
 
 func TestStateDir(t *testing.T) {
 	tests := []struct {
-		name       string
-		snapCommon string
-		xdgState   string
-		home       string
-		want       string
-		wantErr    bool
+		name     string
+		xdgState string
+		home     string
+		want     string
+		wantErr  bool
 	}{
-		{"default", "", "", "/home/test", filepath.Join("/home/test/.local/state", names.AppName), false},
-		{"xdg state home", "", "/var/state", "/home/test", filepath.Join("/var/state", names.AppName), false},
-		{"relative xdg state home is ignored", "", "state", "/home/test", filepath.Join("/home/test/.local/state", names.AppName), false},
-		{"snap", "/home/test/snap/ssh-ca-client/common", "/var/state", "/home/test", "/home/test/snap/ssh-ca-client/common", false},
-		{"no home directory", "", "", "", "", true},
-		{"snap path is cleaned", "/home/test/snap/../snap/ssh-ca-client/common/", "", "/home/test", "/home/test/snap/ssh-ca-client/common", false},
-		{"snap path is root", "/", "", "/home/test", "", true},
-		{"snap path is relative", "snap/common", "", "/home/test", "", true},
-		{"relative home directory", "", "", "home/test", "", true},
+		{"default", "", "/home/test", filepath.Join("/home/test/.local/state", names.AppName), false},
+		{"xdg state home", "/var/state", "/home/test", filepath.Join("/var/state", names.AppName), false},
+		{"relative xdg state home is ignored", "state", "/home/test", filepath.Join("/home/test/.local/state", names.AppName), false},
+		{"no home directory", "", "", "", true},
+		{"relative home directory", "", "home/test", "", true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("SNAP_USER_COMMON", tt.snapCommon)
 			t.Setenv("XDG_STATE_HOME", tt.xdgState)
 			t.Setenv("HOME", tt.home)
 

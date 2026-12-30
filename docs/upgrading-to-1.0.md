@@ -27,9 +27,6 @@ version:
     `/etc/ssh/revocation_list` and `~/.ssh/revocation_list` written by the
     units, and host certificates written as `<key>-cert.pub` next to the
     host keys.
-  - **snap**: `/snap/bin/ssh-ca-client.ssh-ca-client-cli`,
-    `/snap/bin/ssh-ca-client`, and the snap options for the configuration,
-    set with `snap set ssh-ca-client`.
   - **MSI**: `ssh-ca-client-cli.exe` and `ssh-ca-client.exe` in the install
     directory, the configuration key
     `HKLM\SOFTWARE\Andrew Heberle\Serverless SSH CA Client` (or the same key
@@ -53,8 +50,11 @@ These are not covered and can change in any release:
 - The ADMX namespace, which changes whenever the templates change (see
   [Windows Group Policy](#windows-group-policy)).
 - Paths nothing outside the package points at, such as icons, the `.desktop`
-  file, where unit files are installed, and the snap's generated
-  `config.yml`.
+  file, and where unit files are installed.
+
+The snap was covered as well, but it has been discontinued, as an exception to
+this promise. 1.2.2 was the last version published to the Snap Store (see
+[If you use the snap](../README.md#if-you-use-the-snap)).
 
 There is no Go API. Every package is under `internal/`, so the module has no
 importable packages.

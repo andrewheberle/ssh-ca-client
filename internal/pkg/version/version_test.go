@@ -1,5 +1,3 @@
-//go:build !snap
-
 package version_test
 
 import (

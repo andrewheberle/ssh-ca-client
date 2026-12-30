@@ -1,5 +1,3 @@
-//go:build !snap
-
 package cli
 
 import (

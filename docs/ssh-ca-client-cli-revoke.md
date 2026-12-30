@@ -10,7 +10,7 @@ revocation list (KRL). Revocation cannot be undone.
 By default the current user certificate is revoked. With --host the current
 certificates for the host keys set by --key are revoked instead, which needs
 read access to the host private keys so should be run as root. Revoking host
-certificates is not available on Windows or when installed as a snap.
+certificates is not available on Windows.
 
 Revocation uses a proof of possession of the private key the certificate was
 issued for, so no login is needed. Once revoked, the certificate is deleted so

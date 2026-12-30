@@ -16,7 +16,6 @@ import (
 	"github.com/andrewheberle/ssh-ca-client/internal/pkg/cert"
 	"github.com/andrewheberle/ssh-ca-client/internal/pkg/cert/store"
 	"github.com/bep/simplecobra"
-	"github.com/spf13/cobra"
 )
 
 var (
@@ -54,10 +53,19 @@ type revokeTarget struct {
 	keyID string
 }
 
-// initCommonFlags adds the flags that are available in all builds
-func (c *revokeCommand) initCommonFlags(cmd *cobra.Command) {
+func (c *revokeCommand) Init(cd *simplecobra.Commandeer) error {
+	if err := c.Command.Init(cd); err != nil {
+		return err
+	}
+
+	cmd := cd.CobraCommand
 	cmd.Flags().StringSliceVar(&c.serials, "serial", nil, "Revoke these certificate serial numbers instead of the current certificate")
 	cmd.Flags().BoolVarP(&c.yes, "yes", "y", false, "Revoke without asking for confirmation")
+	cmd.Flags().BoolVar(&c.host, "host", false, "Revoke host certificates instead of the user certificate")
+	cmd.Flags().StringSliceVar(&c.keypath, "key", defaultHostKeys, "Path to host private key(s) whose certificates are revoked with --host")
+	cmd.Flags().StringVar(&c.reloadCmd, "reload-command", "", reloadCommandUsage+" (with --host)")
+
+	return nil
 }
 
 func (c *revokeCommand) PreRun(this, runner *simplecobra.Commandeer) error {
