@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/andrewheberle/ssh-ca-client/internal/pkg/auth"
 	"github.com/andrewheberle/ssh-ca-client/internal/pkg/cert"
 	"github.com/andrewheberle/ssh-ca-client/internal/pkg/cert/store"
 	"github.com/spf13/pflag"
@@ -235,6 +236,13 @@ func TestHostCommand_Run(t *testing.T) {
 			wantCalls: []string{"request key0", "request key1"},
 			wantErrs:  []string{"key0"},
 			wantErr:   failed,
+		},
+		{
+			name:      "failed login stops further keys",
+			keys:      []key{{err: fmt.Errorf("authentication error: %w", auth.ErrLoginFailed)}, {}},
+			wantCalls: []string{"request key0"},
+			wantErrs:  []string{"key0"},
+			wantErr:   auth.ErrLoginFailed,
 		},
 		{
 			name:      "failed renewals are all returned",

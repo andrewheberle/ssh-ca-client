@@ -459,6 +459,13 @@ This will trigger an interactive OIDC authentication flow via the users
 web browser to obtain an authentication token, which will be used to perform
 a request to the CA for a SSH certificate.
 
+The CLI also shows a link that can be opened in a browser on any device, such as
+when it is run on a server over SSH. After you sign in, that browser is sent to
+the `redirect_url`, which it can't connect to from another device. Copy the full
+callback URL from its address bar and paste it into the CLI to complete the
+login. The prompt is only shown when the CLI is run in the foreground of a
+terminal.
+
 If a refresh token was provided by the OIDC IdP, this will be used initially to
 attempt a renewal of the authentication token so the process can avoid an
 interactive authentication flow.
@@ -608,19 +615,25 @@ address for the OIDC auth flow is now taken from the configured `redirect_url`.
 
 The following example shows the initial request for SSH host certificates and a subsequent renewal.
 
-This example assumes you are working from your local device and requesting host certificates for a remote system without a web browser, so port 3000 will be forwarded to allow the initial OIDC authentication process to be handled locally:
+This example assumes you are working from your local device and requesting host certificates for a remote system without a web browser:
 
 ```sh
-# Initially connect to your host and forward port 3000 locally
-ssh -L 3000:localhost:3000 admin@remotehost
+# Initially connect to your host
+ssh admin@remotehost
 # Request the initial certificate(s) with three principals (hostname, FQDN and IP address)
 ssh-ca-client-cli host --principals remotehost --principals remotehost.example.com,192.168.1.10
-# Visit the URL displayed on the console using your local browser (eg http://localhost:3000/auth/login) and authenticate against the IdP
+# Open the link displayed on the console in your local browser and authenticate against the IdP
+# Your browser can't connect to http://localhost:3000/auth/callback, so copy the full URL from its address bar and paste it at the prompt
 # Reload sshd so it presents the new certificate(s), after adding HostCertificate to sshd_config
 sudo systemctl reload ssh
 # Some time later perform a renewal, reloading sshd if a certificate was renewed
 ssh-ca-client-cli host --renew --reload-command "systemctl try-reload-or-restart ssh.service"
 ```
+
+To complete the login without pasting the callback URL, forward the port of the
+`redirect_url` when connecting, with `ssh -L 3000:localhost:3000
+admin@remotehost`. This is also needed if your IdP's callback URL is longer than
+the 4095 characters that can be pasted into a Linux terminal.
 
 ### Key Revocation Lists
 

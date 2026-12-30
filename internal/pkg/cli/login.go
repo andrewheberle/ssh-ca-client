@@ -77,7 +77,7 @@ func (c *loginCommand) PreRun(this, runner *simplecobra.Commandeer) error {
 		return err
 	}
 
-	user, err := identity.NewUser(config, identity.WithLifetime(c.lifetime), identity.WithLogger(c.logger))
+	user, err := identity.NewUser(config, identity.WithLifetime(c.lifetime), identity.WithLogger(c.logger), identity.WithCallbackPrompt(terminalPrompt()))
 	if err != nil {
 		return err
 	}
