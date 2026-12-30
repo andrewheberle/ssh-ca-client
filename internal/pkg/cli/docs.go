@@ -1,4 +1,4 @@
-//go:build !snap && !windows
+//go:build !windows
 
 package cli
 
@@ -33,7 +33,7 @@ var docDefaults = map[string]map[string]string{
 // GenerateDocs writes markdown documentation for each command to dir,
 // replacing any previously generated documentation.
 //
-// This is only built without the snap tag and on non-Windows platforms, so
+// This is only built on non-Windows platforms, so
 // the documentation covers all commands and their flags.
 func GenerateDocs(dir string) error {
 	root, err := Command()

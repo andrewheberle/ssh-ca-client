@@ -1,4 +1,4 @@
-//go:build !windows && !snap
+//go:build !windows
 
 package cli_test
 

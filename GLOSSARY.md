@@ -16,10 +16,6 @@ _Avoid_: GPO, override
 The part of the Windows client that answers PuTTY's agent requests with the keys and certificates held by the OpenSSH agent.
 _Avoid_: Pageant process, PuTTY agent bridge
 
-**Snap option**:
-A setting an administrator gives the snap with `snap set`; the snap's configuration is generated from them.
-_Avoid_: Snap key, snap config
-
 **Install option**:
 A setting chosen when the client is installed with the MSI: where it is installed, and whether the client and the OpenSSH agent start at login. An upgrade keeps them unless they are given again.
 _Avoid_: MSI property, installer setting

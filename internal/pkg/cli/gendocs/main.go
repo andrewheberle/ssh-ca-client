@@ -1,4 +1,4 @@
-//go:build !snap && !windows
+//go:build !windows
 
 // Command gendocs generates the markdown documentation for ssh-ca-client-cli
 // into the docs directory of the repository.

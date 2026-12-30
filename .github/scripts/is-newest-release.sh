@@ -1,9 +1,9 @@
 #!/bin/sh
 # Prints true if no published release has a newer version than a tag, and
-# false if one has, so that release.yml moves "latest" and the Snap Store's
-# channels only forwards. The published releases' tags come on stdin, one a
-# line. The tag itself needn't be among them. A pre-release doesn't count
-# against a version, as it's never the latest.
+# false if one has, so that release.yml moves "latest" only forwards. The
+# published releases' tags come on stdin, one a line. The tag itself needn't
+# be among them. A pre-release doesn't count against a version, as it's never
+# the latest.
 #
 # Usage: is-newest-release.sh <tag>
 set -eu

@@ -23,7 +23,7 @@ Do not report vulnerabilities in a public issue, pull request or discussion.
 Include as much of the following as you can:
 
 - the version affected, whether you used the CLI or the GUI, and how it was
-  installed (deb, snap, MSI or a release archive)
+  installed (deb, MSI or a release archive)
 - the operating system, and the keyring and SSH agent in use
 - the command, configuration or Group Policy settings involved
 - what an attacker can do, and what they need first (for example local
@@ -44,7 +44,7 @@ This policy covers:
 
 - the CLI, `ssh-ca-client-cli`
 - the GUI, `ssh-ca-client`
-- the deb, snap and MSI packages, including the systemd units and Windows
+- the deb and MSI packages, including the systemd units and Windows
   Group Policy templates they install
 
 The Go packages in this module are internal to the client and are not a

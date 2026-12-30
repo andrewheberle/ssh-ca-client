@@ -16,30 +16,8 @@ units are sandboxed, and Intune needs the new Group Policy templates.
 There are two versions of the client, one CLI based and the other GUI based both of which
 are tested on Windows and Linux (see [Supported Platforms](#supported-platforms)).
 
-[<img src="https://snapcraft.io/en/dark/install.svg" alt="Get it from the Snap Store" width="200"/>](https://snapcraft.io/ssh-ca-client)
-
-On Linux the client is available from the Snapcraft store, however at this time
-there are additional steps required to allow the snap version access to the SSH
-authentication agent socket due to it's strict confinement.
-
-An example wrapper script is located under `snap/scripts/wrapper.sh` that uses
-`socat` to listen on a socket in your home directory and proxies any access to
-the "real" SSH authentication agent socket.
-
-In addition you must manually connect the following interfaces for this snap:
-
-```sh
-# allow access to the Gnome Keyring
-sudo snap connect ssh-ca-client:password-manager-service
-# connect the home interface to allow access to ssh-agent socket in $HOME
-sudo snap connect ssh-ca-client:home
-# start via wrapper script
-path/to/wrapper.sh
-```
-
-Alternatively binary releases and a Debian/Ubuntu package for Linux are
-available from the GitHub Releases page or you may add the APT repository to
-your system as follows:
+On Debian and Ubuntu, install the client from the APT repository, which gets
+each release:
 
 ```sh
 sudo install -d -m 755 /etc/apt/keyrings
@@ -56,11 +34,13 @@ and `signed-by` has apt accept it for the `ssh-ca-client` packages only. If you
 added the APT repository with earlier instructions, it keeps working, as the key
 is the same.
 
+The GitHub Releases page also has the deb packages, and binary releases for
+other Linux distributions.
+
 Removing the package stops the `host-ssh-certificate-renewal` and
 `user-ssh-krl-refresh` timers, and purging it also disables them. Installing
 the package again after removing it starts the timers that are still enabled.
-If you
-enabled the `host-ssh-krl-refresh` user timer, disable it yourself with
+If you enabled the `host-ssh-krl-refresh` user timer, disable it yourself with
 `systemctl --user disable --now host-ssh-krl-refresh.timer`, as it is not
 stopped when the package is removed.
 
@@ -77,6 +57,14 @@ msiexec /i ssh-ca-client_<version>_windows_amd64.msi /qn INSTALLDIR="D:\Tools\SS
 An upgrade keeps the options the install used, unless they are given again.
 MSIs up to 1.0.0 did not save them, so upgrading from one of those needs the
 properties once more.
+
+### If you use the snap
+
+The snap is no longer published, and 1.2.2 was its last version. Install the
+deb package or a binary release instead, put the values from
+`snap get ssh-ca-client` in `/etc/serverless-ssh-ca/config.yml` (see
+[Configuration](#configuration)), then remove the snap with
+`sudo snap remove ssh-ca-client`.
 
 ### Verifying Releases
 
@@ -329,32 +317,6 @@ In Intune, delete the profiles that use the old imported template. If the
 values are still on a device afterwards, delete them from the registry there,
 as nothing applies them any more.
 
-### As A Snap
-
-The snap is configured with snap options, set with `snap set`, which is the
-only supported way to configure it:
-
-```sh
-sudo snap set ssh-ca-client issuer=https://idp.example.com/
-sudo snap set ssh-ca-client client-id="OIDC Client ID"
-sudo snap set ssh-ca-client ca-url=https://ca.example.com/
-sudo snap set ssh-ca-client trusted-ca="ecdsa-sha2-nistp256 AAAAE2VjZ..."
-# Optional, as these are the defaults
-sudo snap set ssh-ca-client scopes=openid,email,profile
-sudo snap set ssh-ca-client redirect-url=http://localhost:3000/auth/callback
-```
-
-The above commands would generate the same configuration as the YAML example
-above.
-
-`issuer`, `client-id`, `ca-url` and `trusted-ca` are required. Once all four
-are set, the snap writes its configuration from the snap options, replacing any
-configuration file there, and writes it again whenever an option changes and
-when the snap is refreshed. Until then the configuration is left as it is, so
-the options can be set one at a time. `scopes` is a comma separated list, and
-`scopes` and `redirect-url` use the defaults above when unset. A value
-containing a newline or another control character is rejected.
-
 ### Configuration Privacy/Security
 
 Sensitive data such as the users SSH private key and the OIDC refresh token are
@@ -375,11 +337,11 @@ certificate.
 
 | Platform | Architectures | Installed with |
 | -------- | ------------- | -------------- |
-| Linux    | amd64, arm64  | The deb (APT) package or the snap; a release archive (`.tar.gz`) |
+| Linux    | amd64, arm64  | The deb (APT) package; a release archive (`.tar.gz`) |
 | Windows  | x64           | The MSI, with Group Policy settings from `policy/`; a release archive (`.zip`) |
 | Windows  | arm64         | A release archive (`.zip`) only |
 
-The deb, snap and MSI are the recommended ways to install the client. The
+The deb and MSI are the recommended ways to install the client. The
 release archives are supported on the same platforms, but do not include the
 systemd units or the Group Policy templates.
 
@@ -740,8 +702,7 @@ can be requested with `login` or `host`. A user certificate is also removed from
 the SSH agent, while host certificates are not held in an SSH agent so it is not
 contacted with `--host`.
 
-Revoking host certificates is not available on Windows or when installed as a
-snap.
+Revoking host certificates is not available on Windows.
 
 A revoked certificate is only rejected by `sshd` or `ssh` once they use a KRL
 that includes it (see [Key Revocation Lists](#key-revocation-lists)).
@@ -811,8 +772,8 @@ listen address for the OIDC auth flow is taken from the configured
 `redirect_url` and user data is stored in the operating system keyring.
 
 On Linux the default log directory is `$XDG_STATE_HOME/serverless-ssh-ca/log`
-if `$XDG_STATE_HOME` is set, and `$SNAP_USER_COMMON/log` when running as a
-snap. Previous versions logged to `%APPDATA%\Serverless SSH CA Client\log`
+if `$XDG_STATE_HOME` is set, and `~/.local/state/serverless-ssh-ca/log`
+otherwise. Previous versions logged to `%APPDATA%\Serverless SSH CA Client\log`
 (Windows) or `~/.config/serverless-ssh-ca/log` (Linux), and any logs there are
 no longer used.
 

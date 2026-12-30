@@ -166,10 +166,6 @@ dist
 .yarn/install-state.gz
 .pnp.\*
 
-# snapcraft
-
-*.snap
-
 # build stuff and config files
 
 *.exe
