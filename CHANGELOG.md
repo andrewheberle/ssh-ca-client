@@ -1,5 +1,20 @@
 # Changelog
 
+## [1.3.0](https://github.com/andrewheberle/ssh-ca-client/compare/v1.2.2...v1.3.0) (2026-12-30)
+
+
+### Features
+
+* accept a pasted callback URL during login ([#365](https://github.com/andrewheberle/ssh-ca-client/issues/365)) ([deba14e](https://github.com/andrewheberle/ssh-ca-client/commit/deba14eead9993822fc26c89d81260f4c15f8064))
+
+
+### Bug Fixes
+
+* **deps:** update module github.com/go-viper/mapstructure/v2 to v2.6.0 ([#361](https://github.com/andrewheberle/ssh-ca-client/issues/361)) ([5cbc9bd](https://github.com/andrewheberle/ssh-ca-client/commit/5cbc9bdcd0fc7d3a718476db1f1b4313bb768735))
+* **deps:** update module github.com/oapi-codegen/runtime to v1.11.0 ([#371](https://github.com/andrewheberle/ssh-ca-client/issues/371)) ([bf81246](https://github.com/andrewheberle/ssh-ca-client/commit/bf81246b98af2eb8f4b1b1ec91df49840d310b5c))
+* **deps:** update module github.com/zalando/go-keyring to v0.2.9 ([#350](https://github.com/andrewheberle/ssh-ca-client/issues/350)) ([4d74978](https://github.com/andrewheberle/ssh-ca-client/commit/4d7497892f1e8855801b1d10290abe6d7bfe8aa6))
+* **deps:** update module golang.org/x/crypto to v0.62.0 ([#352](https://github.com/andrewheberle/ssh-ca-client/issues/352)) ([4bd4df4](https://github.com/andrewheberle/ssh-ca-client/commit/4bd4df4fca96fd793abaf892f155831652ec553f))
+
 ## [1.2.2](https://github.com/andrewheberle/ssh-ca-client/compare/v1.2.1...v1.2.2) (2026-12-10)
 
 
