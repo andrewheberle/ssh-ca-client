@@ -42,11 +42,19 @@ available from the GitHub Releases page or you may add the APT repository to
 your system as follows:
 
 ```sh
-curl -fsSL https://packages.hebs.net.au/ssh-ca-client/pubkey.gpg | sudo gpg --dearmor -o /usr/share/keyrings/ssh-ca-client.gpg
-echo "deb [signed-by=/usr/share/keyrings/ssh-ca-client.gpg] https://packages.hebs.net.au/ssh-ca-client stable main" | sudo tee /etc/apt/sources.list.d/ssh-ca-client.list
+sudo install -d -m 755 /etc/apt/keyrings
+sudo curl -fsSL https://raw.githubusercontent.com/andrewheberle/ssh-ca-client/main/deb/apt-key.asc -o /etc/apt/keyrings/ssh-ca-client.asc
+sudo chmod 644 /etc/apt/keyrings/ssh-ca-client.asc
+echo "deb [signed-by=/etc/apt/keyrings/ssh-ca-client.asc] https://packages.hebs.net.au/ssh-ca-client stable main" |
+  sudo tee /etc/apt/sources.list.d/ssh-ca-client.list
 sudo apt-get update
 sudo apt-get install ssh-ca-client
 ```
+
+The key comes from this repository, not from the server that has the packages,
+and `signed-by` has apt accept it for the `ssh-ca-client` packages only. If you
+added the APT repository with earlier instructions, it keeps working, as the key
+is the same.
 
 Removing the package stops the `host-ssh-certificate-renewal` and
 `user-ssh-krl-refresh` timers, and purging it also disables them. Installing
