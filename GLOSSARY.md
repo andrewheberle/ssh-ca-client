@@ -49,8 +49,12 @@ Obtaining a new user certificate for the same key without logging in to the iden
 _Avoid_: Renewal, renew (both are for host certificates)
 
 **Login**:
-Obtaining a new user certificate after the user signs in to the identity provider interactively, in a browser.
+Signing in to the identity provider interactively, in a browser that may be on another machine, to obtain a new user certificate or an initial host certificate.
 _Avoid_: Renew, re-authenticate
+
+**Callback URL**:
+The address the identity provider sends the browser to at the end of a Login, carrying its result. The user can paste it into the CLI if the browser can't reach the client.
+_Avoid_: Redirect URL (the configured address, without a result), response URL
 
 **Proof of possession**:
 A signature made with a key over a timestamp, the key's fingerprint and the request it is sent with, which shows the CA that the client holds that key. It is only valid for that one request, and only briefly (see the CA's [ADR 0006](https://github.com/andrewheberle/serverless-ssh-ca/blob/main/docs/adr/0006-proofs-of-possession-are-bound-to-the-request.md)).

@@ -37,6 +37,8 @@ type Tokens struct {
 }
 
 var (
+	// ErrLoginFailed is returned by GetTokensContext when an interactive login
+	// was needed but did not complete, for any reason
 	ErrLoginFailed = errors.New("interactive login failed")
 
 	// ErrInteractiveLoginRequired is returned by GetTokensContext when called
@@ -107,6 +109,7 @@ type OidcHandler struct {
 	logger       *slog.Logger
 	loginTimeout time.Duration
 	tokenstore   tokenstore.Store
+	prompt       CallbackPrompt
 
 	// internal state
 	mu           sync.Mutex
@@ -132,6 +135,10 @@ type OidcHandler struct {
 	// waiting for Callback.
 	flowMu  sync.Mutex
 	pending chan loginResult
+
+	// prompted is set, with pending, while a login shown by prompt has not
+	// received its callback. It is also guarded by flowMu.
+	prompted *promptedLogin
 }
 
 type OidcConfig struct {
@@ -215,13 +222,12 @@ func (h *OidcHandler) Login(w http.ResponseWriter, r *http.Request) {
 	session.Values["code_verifier"] = codeVerifier
 
 	// generate random state string and add to session
-	b := make([]byte, 128)
-	if _, err := rand.Read(b); err != nil {
+	state, err := generateState()
+	if err != nil {
 		h.writeResult(w, http.StatusInternalServerError, errorPage("Could not generate random bytes"))
 		h.logger.Error("Could not generate random bytes", "error", err)
 		return
 	}
-	state := base64.URLEncoding.EncodeToString(b)
 	session.Values["state"] = state
 
 	// save to session
@@ -231,30 +237,23 @@ func (h *OidcHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// generate redirect url for auth flow
-	authCodeURL := h.oauth2Config.AuthCodeURL(
-		state,
-		oauth2.SetAuthURLParam("code_challenge", codeChallenge),
-		oauth2.SetAuthURLParam("code_challenge_method", "S256"),
-	)
-
 	// redirect to start auth flow
-	http.Redirect(w, r, authCodeURL, http.StatusFound)
+	http.Redirect(w, r, h.authCodeURL(state, codeChallenge), http.StatusFound)
 }
 
 // The Callback method is intended for use as the handler function for
 // the callback URL of the OIDC auth flow process as part of the Serverless
 // SSH CA
 //
-// Only a callback whose state matches the session ends the login in progress:
-// its result, whether successful or not, is passed to the waiting
-// GetTokensContext call. Any other callback, such as one with no session, from
-// an earlier login, or from another web page, is answered with an error page
-// and the login keeps waiting. Callbacks received when no interactive login is
-// in progress are rejected.
+// Only a callback whose state matches the session, or the login shown by a
+// [CallbackPrompt], ends the login in progress: its result, whether successful
+// or not, is passed to the waiting GetTokensContext call. Any other callback,
+// such as one with no session, from an earlier login, or from another web page,
+// is answered with an error page and the login keeps waiting. Callbacks
+// received when no interactive login is in progress are rejected.
 func (h *OidcHandler) Callback(w http.ResponseWriter, r *http.Request) {
 	ctx := oidc.ClientContext(r.Context(), h.httpClient)
-	code := r.URL.Query().Get("code")
+	q := r.URL.Query()
 
 	// only accept a callback while a login is waiting for one
 	if !h.loginPending() {
@@ -264,65 +263,40 @@ func (h *OidcHandler) Callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// load session state
-	session, _ := h.store.Get(r, "auth-session")
-
-	// get state value
-	expectedState, ok := session.Values["state"].(string)
+	// the login shown by a prompt may be opened in any browser, so its
+	// callback has no session
+	codeVerifier, ok := h.takePrompted(q.Get("state"))
 	if !ok {
-		h.strayCallback(w, "no session")
-		return
-	}
+		// load session state
+		session, _ := h.store.Get(r, "auth-session")
 
-	// verify state
-	if expectedState != r.FormValue("state") {
-		h.strayCallback(w, "state mismatch")
-		return
+		// get state value
+		expectedState, ok := session.Values["state"].(string)
+		if !ok {
+			h.strayCallback(w, "no session")
+			return
+		}
+
+		// verify state
+		if expectedState != q.Get("state") {
+			h.strayCallback(w, "state mismatch")
+			return
+		}
+
+		// retrieve codeVerifier from session, which redeem checks
+		codeVerifier, _ = session.Values["code_verifier"].(string)
 	}
 
 	// from here the callback belongs to the login in progress, so its result
 	// ends the login
-
-	// the IdP redirects with an error, and no code, when the login fails
-	// there, such as when the user cancels it
-	if idpErr := r.FormValue("error"); idpErr != "" {
-		if desc := r.FormValue("error_description"); desc != "" {
-			idpErr += ": " + desc
-		}
-		h.callbackError(w, "The identity provider returned an error", http.StatusBadRequest, errors.New(idpErr))
-		return
-	}
-
-	// retrieve codeVerifier from session
-	codeVerifier, ok := session.Values["code_verifier"].(string)
-	if !ok {
-		h.callbackError(w, "Missing code_verifier in session", http.StatusBadRequest, nil)
-		return
-	}
-
-	// handle token exchange
-	token, err := h.oauth2Config.Exchange(
-		ctx,
-		code,
-		oauth2.SetAuthURLParam("code_verifier", codeVerifier),
-	)
-	if err != nil {
-		h.callbackError(w, "Token exchange failed", http.StatusInternalServerError, err)
-		return
-	}
-
-	rawIDToken, expiry, err := h.verifyToken(ctx, token)
-	if err != nil {
-		h.callbackError(w, "Failed to verify ID Token", http.StatusInternalServerError, err)
+	res, failure := h.redeem(ctx, q, codeVerifier)
+	if failure != nil {
+		h.callbackError(w, failure)
 		return
 	}
 
 	// pass tokens to the waiting GetTokensContext
-	h.deliver(loginResult{
-		tokens:       &Tokens{Access: token.AccessToken, Identity: rawIDToken},
-		expiry:       expiry,
-		refreshToken: token.RefreshToken,
-	})
+	h.deliver(res)
 
 	// Signal complete
 	h.writeResult(w, http.StatusOK, successPage)
@@ -341,17 +315,19 @@ func (h *OidcHandler) HttpHandler() http.Handler {
 
 // callbackError writes an error response for a failed callback, logs it and
 // passes the error to the waiting GetTokensContext so it returns immediately
-func (h *OidcHandler) callbackError(w http.ResponseWriter, msg string, code int, err error) {
-	h.writeResult(w, code, errorPage(msg))
-
-	if err != nil {
-		h.logger.Error(msg, "error", err)
-		h.deliver(loginResult{err: fmt.Errorf("%w: %s: %w", ErrLoginFailed, msg, err)})
-		return
+func (h *OidcHandler) callbackError(w http.ResponseWriter, failure *callbackFailure) {
+	code := http.StatusBadRequest
+	if failure.internal {
+		code = http.StatusInternalServerError
 	}
+	h.writeResult(w, code, errorPage(failure.msg))
 
-	h.logger.Error(msg)
-	h.deliver(loginResult{err: fmt.Errorf("%w: %s", ErrLoginFailed, msg)})
+	if failure.err != nil {
+		h.logger.Error(failure.msg, "error", failure.err)
+	} else {
+		h.logger.Error(failure.msg)
+	}
+	h.deliver(loginResult{err: failure})
 }
 
 // strayCallback answers a callback that does not belong to the login in
@@ -422,7 +398,7 @@ func (h *OidcHandler) GetTokens() (*Tokens, error) {
 // are reused until shortly before they expire, then a refresh token is used if
 // one is available. Otherwise the interactive login flow is started: a local
 // HTTP server is run on the redirect URL address and this blocks until the
-// Callback completes, the login timeout is reached or ctx is done.
+// Callback completes, a [CallbackPrompt] reads the callback URL, the login timeout is reached or ctx is done.
 //
 // If ctx was created by [NonInteractive] no interactive login is started and
 // [ErrInteractiveLoginRequired] is returned instead.
@@ -509,12 +485,35 @@ func (h *OidcHandler) discover(ctx context.Context) error {
 // interactiveLogin runs the login HTTP server, opens the user's browser at the
 // login URL and waits for the result of the Callback. The server is stopped
 // before returning. The caller must hold mu.
+//
+// With a [CallbackPrompt] the callback may also be pasted by the user. The
+// login then continues without the server if it can't listen, but the browser
+// is not opened, as another user may be listening in its place. That user
+// could receive the code of the prompted login, but not redeem it without the
+// code verifier.
+//
+// Every error wraps [ErrLoginFailed].
 func (h *OidcHandler) interactiveLogin(ctx context.Context) (loginResult, error) {
 	// listen before opening the browser so the callback endpoint is ready and
 	// bind errors are returned immediately
-	ln, err := listen(ctx, h.listenAddr)
-	if err != nil {
-		return loginResult{}, fmt.Errorf("could not listen on %s: %w", h.listenAddr, err)
+	ln, listenErr := listen(ctx, h.listenAddr)
+	if listenErr != nil && (h.prompt == nil || ctx.Err() != nil) {
+		return loginResult{}, fmt.Errorf("%w: could not listen on %s: %w", ErrLoginFailed, h.listenAddr, listenErr)
+	}
+
+	var prompted *promptedLogin
+	var promptedURL string
+	if h.prompt != nil {
+		state, err := generateState()
+		if err != nil {
+			if ln != nil {
+				_ = ln.Close()
+			}
+			return loginResult{}, fmt.Errorf("%w: could not generate state: %w", ErrLoginFailed, err)
+		}
+		codeVerifier, codeChallenge := generatePKCE()
+		prompted = &promptedLogin{state: state, verifier: codeVerifier}
+		promptedURL = h.authCodeURL(state, codeChallenge)
 	}
 
 	// register for the callback result before serving so a fast callback is
@@ -522,14 +521,82 @@ func (h *OidcHandler) interactiveLogin(ctx context.Context) (loginResult, error)
 	ch := make(chan loginResult, 1)
 	h.flowMu.Lock()
 	h.pending = ch
+	h.prompted = prompted
 	h.flowMu.Unlock()
 
 	defer func() {
 		h.flowMu.Lock()
 		h.pending = nil
+		h.prompted = nil
 		h.flowMu.Unlock()
 	}()
 
+	// never receives if there is no server
+	var serveErr <-chan error
+	if ln != nil {
+		var stop func()
+		serveErr, stop = h.serve(ln)
+		defer stop()
+
+		h.openBrowser(ln)
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, h.loginTimeout)
+	defer cancel()
+
+	// never receives if there is no prompt
+	var promptErr chan error
+	if h.prompt != nil {
+		promptErr = make(chan error, 1)
+		promptDone := make(chan struct{})
+		go func() {
+			defer close(promptDone)
+
+			promptErr <- h.prompt(ctx, PromptedLogin{
+				URL:        promptedURL,
+				Timeout:    h.loginTimeout,
+				ListenAddr: h.listenAddr,
+				ListenErr:  listenErr,
+			}, func(callbackURL string) error {
+				return h.submitCallback(oidc.ClientContext(ctx, h.httpClient), callbackURL)
+			})
+		}()
+
+		// the prompt has finished with the terminal before returning
+		defer func() {
+			cancel()
+			<-promptDone
+		}()
+	}
+
+	for {
+		select {
+		case res := <-ch:
+			if res.err != nil {
+				return loginResult{}, res.err
+			}
+
+			return res, nil
+		case err := <-serveErr:
+			return loginResult{}, fmt.Errorf("%w: login server failed: %w", ErrLoginFailed, err)
+		case err := <-promptErr:
+			// a prompt that submitted a callback has delivered its result
+			if err == nil || ctx.Err() != nil {
+				continue
+			}
+			if ln == nil {
+				return loginResult{}, fmt.Errorf("%w: could not read the callback URL: %w", ErrLoginFailed, err)
+			}
+			h.logger.Warn("could not read the callback URL, so waiting for the browser", "error", err)
+		case <-ctx.Done():
+			return loginResult{}, fmt.Errorf("%w: login did not complete: %w", ErrLoginFailed, ctx.Err())
+		}
+	}
+}
+
+// serve runs the login HTTP server on ln. The returned channel receives any
+// error that stops it, and stop must be called to shut it down.
+func (h *OidcHandler) serve(ln net.Listener) (<-chan error, func()) {
 	srv := &http.Server{
 		Handler:      h.HttpHandler(),
 		ReadTimeout:  serverTimeout,
@@ -547,7 +614,7 @@ func (h *OidcHandler) interactiveLogin(ctx context.Context) (loginResult, error)
 
 	// stop the server, allowing in-flight requests (such as the callback
 	// response to the browser) to complete
-	defer func() {
+	return serveErr, func() {
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), serverShutdownTimeout)
 		defer cancel()
 
@@ -556,38 +623,35 @@ func (h *OidcHandler) interactiveLogin(ctx context.Context) (loginResult, error)
 		}
 
 		// wait for Serve to return, logging any error not already handled
-		// by the select below
+		// by interactiveLogin
 		if err := <-serveErr; err != nil {
 			h.logger.Warn("login server failed", "error", err)
 		}
-	}()
+	}
+}
 
+// openBrowser opens the user's browser at the login page served on ln
+func (h *OidcHandler) openBrowser(ln net.Listener) {
 	// the login URL uses the redirect URL host so the session cookie set by
 	// Login is sent with the callback, with the port actually listened on
 	u, _ := url.Parse(h.oauth2Config.RedirectURL)
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	loginURL := (&url.URL{Scheme: "http", Host: net.JoinHostPort(u.Hostname(), port), Path: h.loginPath}).String()
 
+	// a prompt shows its own URL, which works from any machine, so this one
+	// would only confuse
+	if h.prompt != nil {
+		h.logger.Debug("starting interactive login flow", "url", loginURL)
+		if err := openURL(loginURL); err != nil {
+			h.logger.Debug("could not open browser", "error", err)
+		}
+		return
+	}
+
 	h.logger.Info("starting interactive login flow", "url", loginURL)
 
 	if err := openURL(loginURL); err != nil {
 		h.logger.Error("could not open browser, please visit URL manually", "url", loginURL, "error", err)
-	}
-
-	ctx, cancel := context.WithTimeout(ctx, h.loginTimeout)
-	defer cancel()
-
-	select {
-	case res := <-ch:
-		if res.err != nil {
-			return loginResult{}, res.err
-		}
-
-		return res, nil
-	case err := <-serveErr:
-		return loginResult{}, fmt.Errorf("login server failed: %w", err)
-	case <-ctx.Done():
-		return loginResult{}, fmt.Errorf("interactive login did not complete: %w", ctx.Err())
 	}
 }
 
@@ -658,6 +722,16 @@ func listenAddress(redirectURL *url.URL) (string, error) {
 	}
 
 	return net.JoinHostPort(redirectURL.Hostname(), port), nil
+}
+
+// generateState returns a random state for an auth flow
+func generateState() (string, error) {
+	b := make([]byte, 128)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+
+	return base64.URLEncoding.EncodeToString(b), nil
 }
 
 func generatePKCE() (string, string) {

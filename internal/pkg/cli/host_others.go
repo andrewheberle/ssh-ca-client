@@ -127,12 +127,12 @@ func (c *hostCommand) PreRun(this, runner *simplecobra.Commandeer) error {
 		return err
 	}
 
-	auth, err := auth.NewOidcHandler(auth.OidcConfig{
+	authHandler, err := auth.NewOidcHandler(auth.OidcConfig{
 		ClientID:    config.ClientID,
 		Issuer:      config.Issuer,
 		RedirectURL: config.RedirectURL,
 		Scopes:      config.Scopes,
-	}, auth.WithLogger(c.logger))
+	}, auth.WithLogger(c.logger), auth.WithCallbackPrompt(terminalPrompt()))
 	if err != nil {
 		return err
 	}
@@ -149,7 +149,7 @@ func (c *hostCommand) PreRun(this, runner *simplecobra.Commandeer) error {
 		if err != nil {
 			return err
 		}
-		cert.AuthHandler = auth
+		cert.AuthHandler = authHandler
 		cert.Lifetime = c.lifetime
 		cert.Principals = c.principals
 
@@ -209,8 +209,9 @@ func (c *hostCommand) Run(ctx context.Context, cd *simplecobra.Commandeer, args 
 			}
 		}
 
+		var err error
 		if c.renew {
-			if err := hc.cert.RenewContext(ctx); err != nil {
+			if err = hc.cert.RenewContext(ctx); err != nil {
 				logger.Error("could not renew certificate", "error", err)
 				errs = append(errs, fmt.Errorf("%s: %w", hc.keypath, err))
 			} else {
@@ -219,7 +220,7 @@ func (c *hostCommand) Run(ctx context.Context, cd *simplecobra.Commandeer, args 
 		} else {
 			// the auth handler runs the interactive login if required, which
 			// is only needed once as the tokens are reused for each key
-			if err := hc.cert.RequestContext(ctx); err != nil {
+			if err = hc.cert.RequestContext(ctx); err != nil {
 				logger.Error("could not request certificate", "error", err)
 				errs = append(errs, fmt.Errorf("%s: %w", hc.keypath, err))
 			} else {
@@ -230,6 +231,12 @@ func (c *hostCommand) Run(ctx context.Context, cd *simplecobra.Commandeer, args 
 		// stop processing further keys on CTRL-C
 		if ctx.Err() != nil {
 			errs = append(errs, ctx.Err())
+			break
+		}
+
+		// a failed login is not started again for each remaining key
+		if errors.Is(err, auth.ErrLoginFailed) {
+			logger.Warn("login failed, so no more certificates will be requested")
 			break
 		}
 	}

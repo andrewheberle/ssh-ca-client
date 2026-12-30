@@ -16,9 +16,15 @@ local SSH Agent unless --skip-agent is set.
 
 When an interactive login is required, a local web server is started on the
 host and port of the redirect_url from the configuration for the duration of
-the login and the users browser is opened at its login page. If the browser
-cannot be opened, the URL to visit is logged. The login must complete within 5
-minutes and may be cancelled with CTRL-C.
+the login and the users browser is opened at its login page. The login must
+complete within 5 minutes and may be cancelled with CTRL-C.
+
+In a terminal, a link that can be opened in a browser on any device is also
+shown. If that browser can't connect to the client after signing in, such as
+when the client is run on a server over SSH, copy the full callback URL from its
+address bar and paste it at the prompt. If the host and port can't be listened
+on, this is the only way to complete the login. When not run in the foreground
+of a terminal there is no prompt, and the URL of the login page is logged.
 
 The --addr option from previous versions has been removed as the listen address
 is now taken from the redirect_url, which must use http.

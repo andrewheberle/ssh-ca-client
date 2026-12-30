@@ -32,6 +32,7 @@ type options struct {
 	logger   *slog.Logger
 	store    cert.Storage
 	auth     auth.Handler
+	prompt   auth.CallbackPrompt
 }
 
 // Option configures a [User]
@@ -69,6 +70,15 @@ func WithAuthHandler(h auth.Handler) Option {
 	}
 }
 
+// WithCallbackPrompt has an OIDC login also accept a callback URL read by
+// prompt (see [auth.WithCallbackPrompt]). It has no effect with
+// [WithAuthHandler].
+func WithCallbackPrompt(prompt auth.CallbackPrompt) Option {
+	return func(o *options) {
+		o.prompt = prompt
+	}
+}
+
 // NewUser creates the [User] for conf. Neither the CA nor the identity
 // provider is contacted until a certificate is obtained.
 func NewUser(conf *config.ClientConfig, opts ...Option) (*User, error) {
@@ -101,7 +111,7 @@ func NewUser(conf *config.ClientConfig, opts ...Option) (*User, error) {
 			Issuer:      conf.Issuer,
 			RedirectURL: conf.RedirectURL,
 			Scopes:      conf.Scopes,
-		}, auth.WithTokenStore(ts), auth.WithLogger(o.logger))
+		}, auth.WithTokenStore(ts), auth.WithLogger(o.logger), auth.WithCallbackPrompt(o.prompt))
 		if err != nil {
 			return nil, fmt.Errorf("could not set up OIDC authentication: %w", err)
 		}
