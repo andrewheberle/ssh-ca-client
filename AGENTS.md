@@ -69,7 +69,7 @@ Run these before considering any change complete:
 - Never delete, move, or force-push an existing tag. The Go module proxy caches versions immutably, so a retagged version won't be picked up. Fix forward with a new patch version.
 - Don't edit `.goreleaser.yaml` or CI config unless the task is specifically about them.
 - The Release workflow only builds a tag on a release PR's commit, one on `main` that changes only `CHANGELOG.md` and `.release-please-manifest.json`. If release-please is set up to change another file, add it to `.github/scripts/check-release-commit.sh`.
-- `deb/apt-key.asc` is the public key of the apt repository, and publishing fails if the signing key is a different one. Users have this key installed, so changing it breaks `apt update` for them until they install the new one.
+- `deb/apt-key.asc` is the public key of the apt repository, and publishing fails if the signing key is a different one. The README's install commands download it from `main`, so don't move or rename it. Users have this key installed, so changing it breaks `apt update` for them until they install the new one.
 - `.github/scripts` and `deb/publish-apt.sh` are run by the Release workflow and tested by `build.yml`: `python3 -m unittest discover -v .github/scripts`, and `deb/test-apt.sh`, which needs Docker.
 - Do not create or push a tag unless specifically directed to as this triggers the release workflow.
 

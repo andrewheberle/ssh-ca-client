@@ -20,7 +20,7 @@ real=$(dirname "$0")/apt-key.asc
 s3=http://127.0.0.1:7070
 web=http://127.0.0.1:7071
 list=/etc/apt/sources.list.d/ssh-ca-client.list
-keyring=/usr/share/keyrings/ssh-ca-client.gpg
+keyring=/etc/apt/keyrings/ssh-ca-client.asc
 
 fail() {
 	echo "$*" >&2
@@ -123,9 +123,12 @@ listed "$first"
 
 echo "Installing it, with the commands in the README and the throwaway key"
 in_container apt-get -q update
-in_container apt-get -q install -y --no-install-recommends curl ca-certificates gpg
+in_container apt-get -q install -y --no-install-recommends curl ca-certificates
+in_container install -d -m 755 /etc/apt/keyrings
+# apt's own user has to read the key, whatever root's umask is.
 get_key() {
-	in_container sh -c "curl -fsSL $web/ssh-ca-client/pubkey.gpg | gpg --batch --yes --dearmor -o $keyring"
+	in_container sh -c "umask 077 && curl -fsSL $web/ssh-ca-client/pubkey.gpg -o $keyring"
+	in_container chmod 644 "$keyring"
 }
 get_key
 echo "deb [signed-by=$keyring] $web/ssh-ca-client stable main" |
