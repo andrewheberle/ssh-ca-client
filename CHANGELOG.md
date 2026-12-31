@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1](https://github.com/andrewheberle/ssh-ca-client/compare/v1.3.0...v1.3.1) (2026-12-31)
+
+
+### Bug Fixes
+
+* stop building and publishing the snap ([#372](https://github.com/andrewheberle/ssh-ca-client/issues/372)) ([1aa11ff](https://github.com/andrewheberle/ssh-ca-client/commit/1aa11ff8c140b6aa6fd2b8d3519dfeb3a58aad4a))
+
 ## [1.3.0](https://github.com/andrewheberle/ssh-ca-client/compare/v1.2.2...v1.3.0) (2026-12-30)
 
 
